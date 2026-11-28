@@ -230,6 +230,8 @@ python3 deploy/export_scrubbed.py --out ~/private-export/accounts-export.sqlite3
 
 Compare the printed counts with the Mac (the transaction tables are listed), install it as in 2a (checksums must match), delete the export on both machines, add the three switches above, `daemon-reload`, start. Sign in once more (the pins live in the replaced file). Then the Mac stops being a second writer: keep it only as an old copy, and do not press **Sync** on it, or two databases will drift.
 
+**Analysis copy on the Mac (`pull_snapshot`).** The Mac no longer has live data, so for ad-hoc analysis run, by hand and whenever you want fresh data (no schedule: the laptop sleeps and travels): `python3 deploy/pull_snapshot.py` (`--host` if your ssh alias is not `pi`). The Pi side, `deploy/snapshot_stream.py`, streams the same scrubbed, checked online snapshot the nightly backup uses (nothing is written on the Pi); the Mac side validates it and atomically replaces `~/.local/share/planner-accounts/analysis.sqlite3` (0600, directory 0700, Google sign-in identities removed; a failed pull keeps the old copy). It prints how old the data is (the Pi's last successful sync) and warns after 36 hours. Open it with `sqlite3 -readonly`. It is never written back, and the Mac's own dashboard uses a different file. Needs the admin ssh alias and passwordless `sudo` on the Pi.
+
 **Rollback to balances-only.** Remove the switches and the transaction tables must be gone too: install a normal 2a export (balances only) instead. A host without the switches refuses a database that still holds transactions, by design.
 
 ## 4. Encrypted, online SQLite backups
