@@ -77,7 +77,7 @@ class HostedProjectionTab(unittest.TestCase):
             status, headers, body = request(self.server, target)
             self.assertEqual((status, headers["Cache-Control"], body), (401, "no-store", b"Sign in to continue."), target)
         status, headers, body = self.get("/projections?view=Young&currency=USD")
-        self.assertEqual((status, headers["Location"]), (308, "/?view=Young&currency=USD&chart=projection#net-worth"))
+        self.assertEqual((status, headers["Location"]), (308, "/?view=Young&currency=USD&chart=projection"))
         self.assertEqual(self.get("/projections?view=Young&currency=EUR")[0], 400)
         self.assertEqual(self.get("/projections?view=Mallory")[0], 400)
         self.assertEqual(request(self.server, "/?chart=projection")[0], 401)       # shareable link: session first
@@ -99,7 +99,7 @@ class HostedProjectionTab(unittest.TestCase):
     def test_example_7_and_8_valid_save_returns_to_the_tab_and_invalid_renders_inline(self):
         token = self.token()
         status, headers, _ = self.post(token, view="Young", income="777")
-        self.assertEqual((status, headers["Location"]), (303, "/?view=Young&currency=USD&chart=projection#net-worth"))
+        self.assertEqual((status, headers["Location"]), (303, "/?view=Young&currency=USD&chart=projection"))
         self.assertRegex(self.get("/?view=Young&currency=USD&chart=projection")[2], r'name="income"[^>]*value="777"')
         before = self.saved()
         status, _, body = self.post(token, years="-1")

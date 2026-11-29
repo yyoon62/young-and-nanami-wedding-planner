@@ -1,7 +1,14 @@
 "use strict";
 (() => {
   // Progressive enhancement: open account edit drawers in place without leaving the dashboard.
+  function closeAddDrawer() {
+    const add = document.getElementById("add-drawer");
+    if (add) add.hidden = true;
+    document.querySelectorAll("a.add-trigger").forEach(link => link.setAttribute("aria-expanded", "false"));
+  }
+
   function closeAll(exceptId) {
+    if (exceptId) closeAddDrawer();
     document.querySelectorAll("tr.edit-drawer:not([hidden])").forEach(row => {
       if (row.id !== exceptId) row.hidden = true;
     });
@@ -11,6 +18,19 @@
   }
 
   document.addEventListener("click", event => {
+    const addTrigger = event.target.closest("a.add-trigger");
+    if (addTrigger && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
+      const addDrawer = document.getElementById("add-drawer");
+      if (addDrawer) {
+        event.preventDefault();
+        const opening = addDrawer.hidden;
+        closeAll(null);
+        addDrawer.hidden = !opening;
+        addTrigger.setAttribute("aria-expanded", opening ? "true" : "false");
+        if (opening) addDrawer.querySelector("input[name='nickname']")?.focus();
+      }
+      return;
+    }
     const trigger = event.target.closest("a.edit-trigger[data-edit]");
     if (trigger && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
       const drawer = document.getElementById("edit-row-" + trigger.dataset.edit);
@@ -28,6 +48,11 @@
       return;
     }
     const cancel = event.target.closest("button.drawer-cancel");
+    if (cancel && cancel.closest("#add-drawer")) {
+      closeAddDrawer();
+      document.querySelector("a.add-trigger")?.focus();
+      return;
+    }
     if (cancel) {
       const drawer = cancel.closest("tr.edit-drawer");
       if (drawer) {
@@ -53,6 +78,11 @@
 
   document.addEventListener("keydown", event => {
     if (event.key === "Escape") {
+      const addOpen = document.getElementById("add-drawer");
+      if (addOpen && !addOpen.hidden) {
+        closeAddDrawer();
+        document.querySelector("a.add-trigger")?.focus();
+      }
       const openDrawer = document.querySelector("tr.edit-drawer:not([hidden])");
       if (openDrawer) {
         openDrawer.hidden = true;
@@ -65,6 +95,26 @@
       document.querySelectorAll("details.inline-pop[open]").forEach(d => { d.open = false; });
     }
   });
+})();
+
+// Accounts: a click on a tab/chip/button or a form that reloads the page keeps the scroll position, so the thing you just
+// used stays where it was instead of jumping to the top of the window (or to a #fragment).
+(() => {
+  const KEY = "acctScroll", home = () => location.pathname === "/";
+  const save = () => { if (home()) sessionStorage.setItem(KEY, JSON.stringify({y: window.scrollY, t: Date.now()})); };
+  document.addEventListener("submit", save, true);
+  document.addEventListener("click", event => {
+    const link = event.target.closest(".owner-tabs a[href], .nw-tabs a[href], .nw-chips a[href]");
+    if (link && !event.metaKey && !event.ctrlKey && !event.shiftKey) save();
+  }, true);
+  let saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem(KEY) || "null"); } catch (e) { saved = null; }
+  sessionStorage.removeItem(KEY);
+  if (saved && home() && Date.now() - saved.t < 15000 && !location.hash) {
+    const go = () => window.scrollTo(0, saved.y);
+    go();
+    window.addEventListener("load", go, {once: true});
+  }
 })();
 
 // Transactions: filters apply as they change (no submit button). Without JS a noscript button appears.
@@ -174,6 +224,75 @@
       live.textContent = entry.when + (stackHidden.has("net") ? ": " : ": net worth " + entry.net + ". ") + entry.parts.filter(p => !stackHidden.has(p[2])).map(p => p[0] + " " + p[1]).join(", ") + ".";
     }
     const hide = () => { cross.setAttribute("hidden", ""); tip.hidden = true; };
+    // Legend filter: refit the axis to what is still shown. Every sample of every series came with the page (data.plot),
+    // so this redraws the bands, net line, gridlines, axis labels and end labels the way the server first drew them.
+    const SVG = "http://www.w3.org/2000/svg", pd = data.plot;
+    const make = (tag, attrs, text) => {
+      const el = document.createElementNS(SVG, tag);
+      Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v));
+      if (text !== undefined) el.textContent = text;
+      return el;
+    };
+    const niceStep = span => {
+      const raw = span / 4, power = Math.pow(10, Math.floor(Math.log10(raw)));
+      for (const f of [1, 2, 2.5, 5, 10]) if (raw <= f * power) return f * power;
+      return 10 * power;
+    };
+    const compact = v => {
+      const a = Math.abs(v), sign = v < 0 ? "-" : "";
+      const g = x => String(Number(x.toPrecision(6)));
+      return sign + pd.sym + (a >= 1e6 ? g(a / 1e6) + "M" : a >= 1e4 ? g(a / 1e3) + "K" : Math.round(a).toLocaleString("en-US"));
+    };
+    const redraw = () => {
+      if (!pd) return;
+      const n = pd.x.length, showNet = !stackHidden.has("net");
+      let up = new Array(n).fill(0), down = new Array(n).fill(0);
+      const shown = [];
+      pd.series.filter(s => !stackHidden.has(s.k)).forEach(s => {
+        const lower = s.d === "up" ? up : down;
+        const upper = lower.map((r, i) => r + (s.d === "up" ? s.v[i] : -s.v[i]));
+        shown.push({s, lower, upper});
+        if (s.d === "up") up = upper; else down = upper;
+      });
+      let top = Math.max(0, ...up), bottom = Math.min(0, ...down);
+      if (showNet) { top = Math.max(top, ...pd.net); bottom = Math.min(bottom, ...pd.net); }
+      const grid = plot.querySelectorAll(".stack-grid"), yaxis = chart.querySelector(".stack-yaxis"),
+            ends = chart.querySelector(".stack-ends"), over = chart.querySelector(".scn-over");
+      grid.forEach(g => g.remove());
+      yaxis.replaceChildren();
+      ends.replaceChildren();
+      if (over) over.classList.toggle("stack-off", ["cash", "short", "debt"].some(k => stackHidden.has(k)));
+      if (top === 0 && bottom === 0) return;
+      const step = niceStep(top - bottom || 1), pad = (top - bottom) * 0.04, axisTop = top + pad,
+            axisBottom = bottom < 0 ? bottom - pad : 0, span = axisTop - axisBottom || 1;
+      const y = v => ((axisTop - v) / span * 1000).toFixed(1), px = v => (axisTop - v) / span * pd.h;
+      const pts = (xs, vs) => xs.map((x, i) => x + "," + y(vs[i]));
+      shown.forEach(({s, lower, upper}) => {
+        const poly = plot.querySelector('polygon[data-series="' + s.k + '"]');
+        if (poly) poly.setAttribute("points", pts(pd.x, upper).concat(pts(pd.x, lower).reverse()).join(" "));
+        const lo = Math.min(lower[n - 1], upper[n - 1]), hi = Math.max(lower[n - 1], upper[n - 1]);
+        if ((hi - lo) / span * pd.h >= 16) {
+          const mid = px((lo + hi) / 2), g = make("g", {"class": "stack-end", "data-series": s.k});
+          g.append(make("circle", {"class": "stack-c-" + s.k, cx: 6, cy: mid.toFixed(1), r: 4}),
+                   make("text", {x: 16, y: (mid + 4).toFixed(1)}, s.l));
+          ends.append(g);
+        }
+      });
+      const net = plot.querySelector(".stack-net");
+      if (net) net.setAttribute("points", pts(pd.x, pd.net).join(" "));
+      const before = plot.querySelector(".stack-band") || net;
+      for (let t = Math.ceil(axisBottom / step - 1e-9) * step; t <= axisTop + 1e-9; t += step) {
+        plot.insertBefore(make("path", {"class": "stack-grid" + (Math.abs(t) < 1e-9 ? " stack-zero" : ""),
+                                        "vector-effect": "non-scaling-stroke", d: "M0 " + y(t) + "H1000"}), before);
+        yaxis.append(make("text", {x: "100%", dx: -4, y: Math.min(px(t) + 4, pd.h - 3).toFixed(1), "text-anchor": "end"}, compact(t)));
+      }
+      const dot = chart.querySelector(".scn-low"), dotText = chart.querySelector(".scn-low-text");
+      if (dot && pd.low) {
+        const cy = px(pd.low.level);
+        dot.setAttribute("cy", cy.toFixed(1));
+        if (dotText) dotText.setAttribute("y", Math.max(14, cy - 9).toFixed(1));
+      }
+    };
     const apply = () => {
       chart.querySelectorAll("[data-series]").forEach(el => {
         const key = el.dataset.series, off = stackHidden.has(key);
@@ -181,13 +300,22 @@
         else el.classList.toggle("stack-off", off);
       });
     };
-    chart.querySelectorAll(".stack-lkey").forEach(button => button.addEventListener("click", () => {
+    // Click hides or shows one series; Option-click shows only that one (Option-click it again to show all).
+    chart.querySelectorAll(".stack-lkey").forEach(button => button.addEventListener("click", event => {
       const key = button.dataset.series;
-      if (stackHidden.has(key)) stackHidden.delete(key); else stackHidden.add(key);
+      if (event.altKey) {
+        const all = Array.from(chart.querySelectorAll(".stack-lkey")).map(b => b.dataset.series);
+        const alone = all.every(k => (k === key) !== stackHidden.has(k));
+        stackHidden.clear();
+        if (!alone) all.forEach(k => { if (k !== key) stackHidden.add(k); });
+      } else if (stackHidden.has(key)) stackHidden.delete(key);
+      else stackHidden.add(key);
       apply();
+      redraw();
       hide();
     }));
     apply();
+    if (stackHidden.size) redraw();
     const year = e => { const r = plot.getBoundingClientRect(); return Math.round(data.years * (e.clientX - r.left) / r.width); };
     plot.addEventListener("pointermove", e => show(year(e)));
     plot.addEventListener("pointerdown", e => show(year(e)));

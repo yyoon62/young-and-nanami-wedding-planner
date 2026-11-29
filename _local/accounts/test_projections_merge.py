@@ -148,7 +148,7 @@ class Chart(Base):
 class Routes(Base):
     """L29-4: no Projections tab; GET /projections is a validated permanent redirect."""
 
-    NAV = ["Accounts", "Transactions", "Add account"]  # Statements / Federal preview removed from the nav
+    NAV = ["Accounts", "Transactions"]  # Statements / Federal preview removed from the nav
 
     def nav(self, html):
         nav = re.search(r'<nav class="sitenav"[^>]*>(.*?)</nav>', html, re.S)[1]
@@ -156,7 +156,7 @@ class Routes(Base):
 
     def test_example_1_nav_has_no_projections_and_marks_the_active_page(self):
         pages = {"/": "Accounts", "/?chart=projection": "Accounts", "/?view=Young&chart=projection": "Accounts",
-                 "/new": "Add account", "/transactions": "Transactions",
+                 "/new": "Accounts", "/transactions": "Transactions",
                  f"/edit/{self.ids['young-chk']}": "Accounts"}
         for target, active in pages.items():
             with self.subTest(target=target):
@@ -168,11 +168,11 @@ class Routes(Base):
                 self.assertNotIn("Projections", html.partition("</nav>")[0])
 
     def test_example_2_old_links_redirect_permanently_to_the_projection_tab(self):
-        for old, new in (("/projections?view=Nanami&currency=EUR", "/?view=Nanami&currency=EUR&chart=projection#net-worth"),
-                         ("/projections", "/?chart=projection#net-worth"),
-                         ("/projections?view=Young", "/?view=Young&chart=projection#net-worth"),
-                         ("/projections?currency=USD", "/?currency=USD&chart=projection#net-worth"),
-                         ("/projections?view=Household&currency=EUR", "/?currency=EUR&chart=projection#net-worth")):
+        for old, new in (("/projections?view=Nanami&currency=EUR", "/?view=Nanami&currency=EUR&chart=projection"),
+                         ("/projections", "/?chart=projection"),
+                         ("/projections?view=Young", "/?view=Young&chart=projection"),
+                         ("/projections?currency=USD", "/?currency=USD&chart=projection"),
+                         ("/projections?view=Household&currency=EUR", "/?currency=EUR&chart=projection")):
             with self.subTest(old=old):
                 status, headers, body = self.get(old)
                 self.assertEqual((status, headers["Location"], body), (308, new, ""))
@@ -209,7 +209,7 @@ class Panel(Base):
         nav = lambda label: re.findall(r'<a href="([^"]*)"( aria-current="page")?>([^<]*)</a>',
                                        re.search(rf'aria-label="{label}">(.*?)</nav>', html, re.S)[1])
         self.assertEqual([(t[2], bool(t[1])) for t in nav("Net worth chart")], [("History", False), ("Projection", True), ("Scenarios", False), ("Buckets", False)])
-        self.assertEqual(nav("Net worth chart")[0][0], "/?view=Nanami&amp;currency=EUR#net-worth")
+        self.assertEqual(nav("Net worth chart")[0][0], "/?view=Nanami&amp;currency=EUR")
         self.assertEqual([(t[2], bool(t[1])) for t in nav("Currency")], [("USD", False), ("EUR", True)])  # no "All" here
         self.assertIn('name="currency" value="EUR"', html)
         self.assertIn("Nanami EUR Checking", html)                      # the account table is still on the page
@@ -219,7 +219,7 @@ class Panel(Base):
     def test_default_currency_is_the_view_default_and_only_the_default_chip_is_current(self):
         _, _, html = self.get("/?chart=projection")
         self.assertIn('name="currency" value="USD"', html)
-        self.assertRegex(html, r'<a href="/\?currency=USD&amp;chart=projection#net-worth" aria-current="page">USD</a>')
+        self.assertRegex(html, r'<a href="/\?currency=USD&amp;chart=projection" aria-current="page">USD</a>')
 
     def test_all_projection_pieces_are_in_the_panel_in_the_requested_order(self):
         html = self.get("/?chart=projection")[2]
@@ -262,9 +262,9 @@ class Saving(Base):
     def test_example_7_save_returns_to_the_same_view_and_currency_tab_and_survives_restart(self):
         before = dict((row[:2], row[2]) for row in self.saved())
         status, headers, _ = self.post("/projections", dict(FORM, view="Young", currency="USD", years="7"))
-        self.assertEqual((status, headers["Location"]), (303, "/?view=Young&currency=USD&chart=projection#net-worth"))
+        self.assertEqual((status, headers["Location"]), (303, "/?view=Young&currency=USD&chart=projection"))
         status, headers, _ = self.post("/projections", dict(FORM, view="Household", currency="USD", years="9"))
-        self.assertEqual(headers["Location"], "/?currency=USD&chart=projection#net-worth")
+        self.assertEqual(headers["Location"], "/?currency=USD&chart=projection")
         after = dict((row[:2], row[2]) for row in self.saved())
         self.assertEqual(sorted(after), [("Household", "USD"), ("Young", "USD")])
         self.assertEqual(json.loads(after[("Household", "USD")])["years"], "9")
@@ -312,7 +312,7 @@ class Saving(Base):
         income, spending = (re.search(rf'name="suggest_{k}" value="([^"]+)"', html)[1] for k in ("income", "spending"))
         status, headers, _ = self.post("/projections", dict(view="Household", currency="USD", apply="suggestion",
                                                            suggest_income=income, suggest_spending=spending))
-        self.assertEqual((status, headers["Location"]), (303, "/?currency=USD&chart=projection#net-worth"))
+        self.assertEqual((status, headers["Location"]), (303, "/?currency=USD&chart=projection"))
         saved = json.loads(dict((r[:2], r[2]) for r in self.saved())[("Household", "USD")])
         self.assertEqual((saved["income"], saved["spending"]), (income, spending))
         self.assertIn("Already saved as your income and spending.", self.get("/?chart=projection")[2])
@@ -403,8 +403,8 @@ class Scoping(Base):
     def test_owner_links_keep_the_currency_only_where_the_target_view_has_it(self):
         _, _, html = self.get("/?view=Nanami&currency=EUR")
         owners = {label: href for href, _, label in self.links(html, "Inventory views")}
-        self.assertEqual(owners["Household"], "/?currency=EUR#net-worth")
-        self.assertEqual(owners["Nanami"], "/?view=Nanami&amp;currency=EUR#net-worth")
+        self.assertEqual(owners["Household"], "/?currency=EUR")
+        self.assertEqual(owners["Nanami"], "/?view=Nanami&amp;currency=EUR")
         self.assertEqual(owners["Young"], "/?view=Young")           # Young has no EUR account: no 400 waiting there
         for href in owners.values():
             self.assertEqual(self.get(href.replace("&amp;", "&").partition("#")[0])[0], 200, href)

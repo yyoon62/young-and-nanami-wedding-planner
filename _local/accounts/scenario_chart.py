@@ -13,8 +13,8 @@ from html import escape
 import json
 import math
 
-from stack_chart import MIN_LABEL_PX, PLOT_PX, _nice_step, _x_ticks, compact
-from tx_money import fmt_whole
+from stack_chart import LEGEND_HINT, MIN_LABEL_PX, PLOT_PX, _nice_step, _x_ticks, compact
+from tx_money import SYMBOLS, fmt_whole
 
 MAX_SAMPLES = 120
 EVENT_ICON = {"wedding": "💍", "house": "🏠", "child": "👶", "job": "💼"}
@@ -154,14 +154,20 @@ def render(series, horizon_years, events, low, currency, *, unit_label="Today’
         if short[k]:
             rows.append(["Cash shortfall", fmt_whole(round(-short[k]), currency), "short"])
         table.append({"when": _when(m), "net": fmt_whole(round(net_values[k]), currency), "parts": rows + by_sample.get(k, [])})
-    payload = escape(json.dumps({"rows": table, "years": n - 1}, separators=(",", ":")), quote=True)
+    # what the legend filter redraws from (dashboard.js): every sample's value per series, so the axis can refit
+    plot = {"x": [round(x_of(i), 1) for i in range(n)], "h": PLOT_PX, "sym": SYMBOLS.get(currency, currency + " "),
+            "series": [{"k": k, "l": l, "d": "up", "v": [round(u - lo, 2) for lo, u in zip(lw, up)]} for k, l, lw, up in stacks]
+                      + [{"k": k, "l": l, "d": "down", "v": [round(lo - u, 2) for lo, u in zip(lw, dn)]} for k, l, lw, dn in below],
+            "net": [round(v, 2) for v in net_values],
+            "low": {"level": round(level, 2)} if low_month <= months else None}
+    payload = escape(json.dumps({"rows": table, "years": n - 1, "plot": plot}, separators=(",", ":")), quote=True)
 
     used = [(key, label) for key, label, *_ in reversed(stacks)] + [(key, label) for key, label, *_ in below]
     # each series is a toggle: click its legend item to hide or show it (dashboard.js); without JavaScript it is a plain key
     legend = "".join(f'<li><button type="button" class="stack-lkey" data-series="{k}" aria-pressed="true" '
-                     f'title="Click to hide or show"><span class="stack-key stack-c-{k}" aria-hidden="true"></span>{escape(l)}</button></li>'
+                     f'title="{LEGEND_HINT}"><span class="stack-key stack-c-{k}" aria-hidden="true"></span>{escape(l)}</button></li>'
                      for k, l in used)
-    legend += ('<li><button type="button" class="stack-lkey" data-series="net" aria-pressed="true" title="Click to hide or show">'
+    legend += ('<li><button type="button" class="stack-lkey" data-series="net" aria-pressed="true" title="' + LEGEND_HINT + '">'
                '<span class="stack-line-key" aria-hidden="true"></span>Net worth</button></li>')
     summary = (f"Stacked areas of projected net worth, today to year {horizon_years}: cash and savings, retirement and "
                f"other, home equity above zero; existing debt and any cash shortfall below. Net worth goes from "

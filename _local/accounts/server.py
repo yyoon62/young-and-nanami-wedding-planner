@@ -134,7 +134,7 @@ def init_db(path):
         install_terms(db)
 
 
-NAV = (("/", "Accounts"), ("/transactions", "Transactions"), ("/new", "Add account"))
+NAV = (("/", "Accounts"), ("/transactions", "Transactions"))
 
 
 def nav(current=None):
@@ -220,13 +220,46 @@ def r_terms(row):
         return None
 
 
-def inline_edit_drawer(r, today, token, view, opened=False, values=None, error=None):
-    rid = r["id"]
-    v = values if (opened and values) else dict(r)
+def drawer_grid(v, today):
+    """The account fields shared by the Edit drawer and the Add-account drawer."""
     owner_opts = "".join(f'<option value="{o}"{" selected" if v.get("owner") == o else ""}>{o}</option>' for o in OWNERS)
     side_opts = "".join(
         f'<option value="{k}"{" selected" if v.get("side") == k else ""}>{label}</option>'
         for k, label in (("asset", "Asset (owned)"), ("debt", "Debt (owed)")))
+    def val(key):
+        return escape(str(v.get(key, "")))
+    return (f'<div class="drawer-grid">'
+            f'<label>Account name<input required name="nickname" maxlength="100" value="{val("nickname")}"></label>'
+            f'<label>Institution<input required name="institution" maxlength="100" value="{val("institution")}"></label>'
+            f'<label>Type / section<input required name="kind" list="types" maxlength="100" value="{val("kind")}"></label>'
+            f'<label>Owner<select required name="owner">{owner_opts}</select></label>'
+            f'<label>Asset or debt<select required name="side">{side_opts}</select></label>'
+            f'<label>Currency<input required name="currency" maxlength="3" value="{val("currency")}"></label>'
+            f'<label>Balance<input required name="balance" inputmode="decimal" value="{val("balance")}"></label>'
+            f'<label>Balance as of<input required type="date" name="asof" max="{today}" value="{val("asof")}"></label>'
+            f'<label>Update method<input required name="update_method" maxlength="100" value="{val("update_method")}"></label>'
+            f'</div>')
+
+
+def add_account_drawer(today, token, view, opened=False, values=None, error=None):
+    """The same drawer as Edit, empty, under the top bar; the "+ Add account" button opens it in place."""
+    v = values if (opened and values) else {"currency": "USD", "asof": str(today), "owner": "Unspecified",
+                                            "side": "asset", "update_method": DEFAULT_METHOD}
+    err_html = f'<p class="notice" role="alert">{escape(error)}</p>' if (opened and error) else ""
+    return (f'<div class="add-drawer" id="add-drawer"{"" if opened else " hidden"}>{err_html}'
+            f'<form method="post" action="/new" class="drawer-form">'
+            f'<input type="hidden" name="token" value="{token}">'
+            f'{net_worth_ui.hidden(view)}'
+            f'<input type="hidden" name="inline" value="1">'
+            f'{drawer_grid(v, today)}'
+            f'<div class="drawer-actions"><div class="drawer-left"><button type="submit">Save account</button>'
+            f'<button type="button" class="secondary drawer-cancel">Cancel</button></div></div>'
+            f'</form></div>')
+
+
+def inline_edit_drawer(r, today, token, view, opened=False, values=None, error=None):
+    rid = r["id"]
+    v = values if (opened and values) else dict(r)
     err_html = f'<p class="notice" role="alert">{escape(error)}</p>' if (opened and error) else ""
     return (f'<tr class="edit-drawer" id="edit-row-{rid}" data-id="{rid}"{"" if opened else " hidden"}>'
             f'<td colspan="5">{err_html}'
@@ -234,17 +267,7 @@ def inline_edit_drawer(r, today, token, view, opened=False, values=None, error=N
             f'<input type="hidden" name="token" value="{token}">'
             f'{net_worth_ui.hidden(view)}'
             f'<input type="hidden" name="inline" value="1">'
-            f'<div class="drawer-grid">'
-            f'<label>Account name<input required name="nickname" maxlength="100" value="{escape(str(v.get("nickname", "")))}"></label>'
-            f'<label>Institution<input required name="institution" maxlength="100" value="{escape(str(v.get("institution", "")))}"></label>'
-            f'<label>Type / section<input required name="kind" list="types" maxlength="100" value="{escape(str(v.get("kind", "")))}"></label>'
-            f'<label>Owner<select required name="owner">{owner_opts}</select></label>'
-            f'<label>Asset or debt<select required name="side">{side_opts}</select></label>'
-            f'<label>Currency<input required name="currency" maxlength="3" value="{escape(str(v.get("currency", "")))}"></label>'
-            f'<label>Balance<input required name="balance" inputmode="decimal" value="{escape(str(v.get("balance", "")))}"></label>'
-            f'<label>Balance as of<input required type="date" name="asof" max="{today}" value="{escape(str(v.get("asof", "")))}"></label>'
-            f'<label>Update method<input required name="update_method" maxlength="100" value="{escape(str(v.get("update_method", "")))}"></label>'
-            f'</div>'
+            f'{drawer_grid(v, today)}'
             + terms_ui.drawer_fields(r, r_terms(r), section_for, values if opened else None,
                                      side=v.get("side"), currency=v.get("currency")) +
             f'<div class="drawer-actions">'
@@ -325,7 +348,7 @@ def account_row(r, today, token, view, excluded=False, open_edit=None, edit_valu
 
 
 def dashboard(rows, today, view, token, net, has_sync=False, notices=(), error=None,
-              open_edit=None, edit_values=None, use_logos=False, sync_note=""):
+              open_edit=None, edit_values=None, use_logos=False, sync_note="", open_add=False):
     active = [r for r in rows if not r["excluded"]]
     excluded = [r for r in rows if r["excluded"]]
     totals = {}
@@ -344,9 +367,8 @@ def dashboard(rows, today, view, token, net, has_sync=False, notices=(), error=N
                      f'<input type="hidden" name="token" value="{token}">'
                      f'{net_worth_ui.hidden(view)}'
                      f'<button type="submit" class="button">↻ Sync balances</button></form>' + sync_note)
-    add_cls = "button secondary" if has_sync else "button"
     banner = ""
-    if error and not open_edit:
+    if error and not open_edit and not open_add:
         banner += f'<p class="notice" role="alert">{escape(error)}</p>'
     banner += "".join(f'<p class="notice" role="status">{escape(n)}</p>' for n in notices)
     choices = "".join(f'<option value="{k}">' for k in KINDS)
@@ -392,7 +414,9 @@ def dashboard(rows, today, view, token, net, has_sync=False, notices=(), error=N
     return page(
         f'{banner}<datalist id="types">{choices}</datalist>'
         f'<div class="top-bar"><nav class="owner-tabs" aria-label="Inventory views">{net.links}</nav>'
-        f'<div class="top-actions">{sync_html}<a class="{add_cls}" href="/new">+ Add account</a></div></div>'
+        f'<div class="top-actions">{sync_html}<a class="button add-trigger" href="/new" aria-controls="add-drawer"'
+        f' aria-expanded="{"true" if open_add else "false"}">+ Add account</a></div></div>'
+        f'{add_account_drawer(today, token, view, opened=open_add, values=edit_values, error=error)}'
         f'<div class="cards">{cards}</div>'
         f'{net.html}'
         f'{table}{excluded_html}'
@@ -405,7 +429,7 @@ def dashboard(rows, today, view, token, net, has_sync=False, notices=(), error=N
 
 
 def form(v, target, token, error="", current=None):
-    current = current or ("/new" if target == "/new" else "/")
+    current = current or "/"
     def field(key, label, attrs=""):
         return (f'<label>{label}<input required name="{key}" value="{escape(v.get(key, ""))}" '
                 f'{attrs}></label>')
@@ -614,7 +638,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.send(status, text, scripts=scripts, connect=getattr(view, "chart", None) == "scenarios")
 
     def home_page(self, view, notices=(), error=None, status=200, open_edit=None, edit_values=None,
-                  form_state=None):
+                  form_state=None, open_add=False):
         """(status, html, scripts) for the Accounts page."""
         scope = view if isinstance(view, net_worth_ui.Scope) else net_worth_ui.Scope(view)
         view = str(scope)
@@ -641,7 +665,7 @@ class Handler(BaseHTTPRequestHandler):
                 return 400, str(exc), False
         return status, dashboard(rows, date.today(), scope, self.token, net,
                                  has_sync=bool(self.server.batch), notices=notices, error=error,
-                                 open_edit=open_edit, edit_values=edit_values,
+                                 open_edit=open_edit, edit_values=edit_values, open_add=open_add,
                                  use_logos=bool(self.server.logo_dir),
                                  sync_note=(sync_status.note(self.server.db) if self.server.batch else "")
                                  + (backup_status.note(self.server.db) if self.server.auth else "")), True
@@ -945,6 +969,8 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError as exc:
             if edit and data.get("inline") == "1":
                 return self.render_home(back, error=str(exc), status=422, open_edit=edit[1], edit_values=data)
+            if target == "/new" and data.get("inline") == "1":
+                return self.render_home(back, error=str(exc), status=422, open_add=True, edit_values=data)
             return self.send(422, form(data, target, self.token, str(exc)))
         params = tuple(values[k] for k in FIELDS)
         with closing(sqlite3.connect(self.server.db)) as db, db:
@@ -961,7 +987,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 db.execute("""INSERT INTO accounts (institution,nickname,kind,side,currency,balance,asof,
                               owner,update_method,excluded,side_manual) VALUES (?,?,?,?,?,?,?,?,?,0,1)""", params)
-        self.send(303, "", location=view_url(back) if (edit and data.get("inline") == "1") else "/")
+        self.send(303, "", location=view_url(back) if data.get("inline") == "1" else "/")
 
 
 class HostedServer(ThreadingHTTPServer):

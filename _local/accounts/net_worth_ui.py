@@ -16,7 +16,7 @@ import scenarios_ui
 from projections import available_currencies, eligible_accounts
 
 CHARTS = ("history", "projection", "scenarios", "buckets")
-ANCHOR = "#net-worth"
+ANCHOR = ""      # no #fragment: it jumped the clicked block to the top of the window; dashboard.js keeps the scroll instead
 KEEP = object()
 
 

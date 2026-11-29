@@ -123,7 +123,9 @@ class HistoryFlow(unittest.TestCase):
                                                         ("05", "USD 12.34")]])
             self.assertEqual(request(server, "/remove/1", view="Household")[0], 303)
             self.assertEqual(self.snapshots(), [(2, DAY + "03", "500", "JPY", "asset")])
-            self.assertNotIn("USD", request(server)[1])
+            page = request(server)[1]
+            self.assertNotIn("USD · NET WORTH", page)      # no USD card or history series (the Add drawer's default is not one)
+            self.assertNotIn("USD net worth", page)
 
     def test_sync_replaces_same_day_and_holds_malformed_older_and_changed_currency(self):
         bridge = StubBridge()

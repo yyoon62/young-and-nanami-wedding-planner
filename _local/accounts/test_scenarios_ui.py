@@ -35,7 +35,7 @@ class Page(Base):
     def test_tab_is_current_plain_link_and_carries_view_and_currency(self):
         status, _, body = self.get("chart=scenarios&view=Young&currency=USD")
         self.assertEqual(status, 200)
-        self.assertRegex(body, r'<a href="/\?view=Young&amp;currency=USD&amp;chart=scenarios#net-worth" aria-current="page">Scenarios</a>')
+        self.assertRegex(body, r'<a href="/\?view=Young&amp;currency=USD&amp;chart=scenarios" aria-current="page">Scenarios</a>')
         self.assertIn('id="scn"', body)
 
     def test_real_start_liquid_retire_and_debt_match_the_accounts_page(self):

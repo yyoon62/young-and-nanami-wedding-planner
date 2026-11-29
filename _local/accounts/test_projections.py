@@ -370,7 +370,7 @@ class EndpointTests(unittest.TestCase):
         for scope in (dict(years="2"), dict(currency="JPY", years="3"), dict(view="Young", years="4")):
             status, headers, _ = self.call(data=self.form(**scope))
             self.assertEqual(status, 303)
-            self.assertIn("chart=projection#net-worth", headers["Location"])          # L29: back to the Accounts tab
+            self.assertIn("chart=projection", headers["Location"])          # L29: back to the Accounts tab
             self.assertIn("Year " + scope["years"], self.call(headers["Location"].partition("#")[0])[2])
         expected = self.saved()
         self.assertEqual(len(expected), 3)

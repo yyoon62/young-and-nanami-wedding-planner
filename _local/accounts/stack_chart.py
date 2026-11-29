@@ -25,6 +25,7 @@ MIN_LABEL_PX = 16        # a band thinner than this gets no end label (the legen
 BANDS = (("cash", "Cash & savings", "liquid"), ("investments", "Investments", "investments"),
          ("retirement", "Retirement", "retirement"), ("other", "Other assets", "unclassified"))
 DEBT = ("debt", "Debt owed", "debt")
+LEGEND_HINT = "Click to hide or show; Option-click to show only this"
 
 
 def _nice_step(span, wanted=4):
@@ -106,11 +107,11 @@ def render(points, years, currency, money, *, unit_label=""):
                 continue
             top = " ".join(f"{x_of(i):.1f},{y_of(u):.1f}" for i, u in zip(idx, upper))
             bottom = " ".join(f"{x_of(i):.1f},{y_of(l):.1f}" for i, l in reversed(list(zip(idx, lower))))
-            parts.append(f'<polygon class="stack-band stack-c-{key}" points="{top} {bottom}"/>')
+            parts.append(f'<polygon class="stack-band stack-c-{key}" data-series="{key}" points="{top} {bottom}"/>')
         if any(r["debt"] for r in rows):
             top = " ".join(f"{x_of(i):.1f},{y_of(Decimal(0)):.1f}" for i in idx)
             bottom = " ".join(f"{x_of(i):.1f},{y_of(-r['debt']):.1f}" for i, r in reversed(list(zip(idx, rows))))
-            parts.insert(0, f'<polygon class="stack-band stack-c-debt" points="{top} {bottom}"/>')
+            parts.insert(0, f'<polygon class="stack-band stack-c-debt" data-series="debt" points="{top} {bottom}"/>')
         net = " ".join(f"{x_of(i):.1f},{y_of(points[i].display.net_worth):.1f}" for i in idx)
         ticks = []
         value = math.ceil(float(axis_bottom) / step - 1e-9) * step
@@ -130,7 +131,7 @@ def render(points, years, currency, money, *, unit_label=""):
             lo, hi = sorted((lower[-1], upper[-1]))
             if (hi - lo) / span * PLOT_PX >= MIN_LABEL_PX:
                 mid = px((lo + hi) / 2)
-                ends.append(f'<g class="stack-end"><circle class="stack-c-{key}" cx="6" cy="{mid:.1f}" r="4"/>'
+                ends.append(f'<g class="stack-end" data-series="{key}"><circle class="stack-c-{key}" cx="6" cy="{mid:.1f}" r="4"/>'
                             f'<text x="16" y="{mid + 4:.1f}">{escape(label)}</text></g>')
         xs = _x_ticks(years)
         xlabels = "".join(f'<text x="{100 * y / years:.2f}%" y="14" text-anchor="{"start" if i == 0 else "end" if i == len(xs) - 1 else "middle"}">'
@@ -146,13 +147,22 @@ def render(points, years, currency, money, *, unit_label=""):
                           "parts": [[label, fmt_whole(v[key], currency), key]
                                     for key, label, _ in reversed(BANDS) if v[key]]
                                    + ([[DEBT[1], fmt_whole(-v["debt"], currency), "debt"]] if v["debt"] else [])})
-        payload = escape(json.dumps({"rows": table, "years": years}, separators=(",", ":")), quote=True)
+        # what the legend filter redraws from (dashboard.js): every sample's value per series, so the axis can refit
+        plot = {"x": [round(x_of(i), 1) for i in idx], "h": PLOT_PX, "sym": SYMBOLS.get(currency, currency + " "),
+                "series": [{"k": k, "l": l, "d": "up", "v": [float(r[k]) for r in rows]}
+                           for k, l, _ in BANDS if any(r[k] for r in rows)]
+                          + ([{"k": DEBT[0], "l": DEBT[1], "d": "down", "v": [float(r["debt"]) for r in rows]}]
+                             if any(r["debt"] for r in rows) else []),
+                "net": [float(points[i].display.net_worth) for i in idx]}
+        payload = escape(json.dumps({"rows": table, "years": years, "plot": plot}, separators=(",", ":")), quote=True)
 
         used = [(k, l) for k, l, _ in reversed(BANDS) if any(r[k] for r in rows)]
         if any(r["debt"] for r in rows):
             used.append((DEBT[0], DEBT[1]))
-        legend = "".join(f'<li><span class="stack-key stack-c-{k}" aria-hidden="true"></span>{escape(l)}</li>' for k, l in used)
-        legend += '<li><span class="stack-line-key" aria-hidden="true"></span>Net worth</li>'
+        legend = "".join(f'<li><button type="button" class="stack-lkey" data-series="{k}" aria-pressed="true" title="{LEGEND_HINT}">'
+                         f'<span class="stack-key stack-c-{k}" aria-hidden="true"></span>{escape(l)}</button></li>' for k, l in used)
+        legend += (f'<li><button type="button" class="stack-lkey" data-series="net" aria-pressed="true" title="{LEGEND_HINT}">'
+                   '<span class="stack-line-key" aria-hidden="true"></span>Net worth</button></li>')
         start, end = points[0].display.net_worth, points[-1].display.net_worth
         summary = (f"Stacked areas of where net worth comes from, today to year {years}. Net worth goes from "
                    f"{money(start)} to {money(end)}. The annual table below lists every value.")
@@ -165,7 +175,7 @@ def render(points, years, currency, money, *, unit_label=""):
         '<svg class="stack-plot" viewBox="0 0 1000 1000" preserveAspectRatio="none" role="img" tabindex="0" '
         f'aria-labelledby="stack-title stack-desc"><title id="stack-title">Net worth by source, {escape(unit_label)}</title>'
         f'<desc id="stack-desc">{escape(summary)}</desc>{grid}{"".join(parts)}'
-        f'<polyline class="stack-net" vector-effect="non-scaling-stroke" points="{net}"/>'
+        f'<polyline class="stack-net" data-series="net" vector-effect="non-scaling-stroke" points="{net}"/>'
         '<path class="stack-cross" vector-effect="non-scaling-stroke" d="" hidden/></svg>'
         f'<svg class="stack-xaxis" width="100%" height="22" aria-hidden="true">{xlabels}</svg>'
         '<div class="stack-tip" role="status" hidden></div></div>'

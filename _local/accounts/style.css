@@ -182,6 +182,10 @@ button.secondary:hover, .button.secondary:hover { background: var(--pill); color
 .edit-drawer td {
   background: #faf5ef; padding: .85rem .95rem; border-bottom: 1px solid var(--border);
 }
+.add-drawer {
+  background: #faf5ef; padding: .85rem .95rem; border: 1px solid var(--border); border-radius: 12px; margin: 0 0 .8rem;
+}
+.add-drawer[hidden] { display: none; }
 .drawer-form { margin: 0; max-width: none; }
 .drawer-grid {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(11.5rem, 1fr));

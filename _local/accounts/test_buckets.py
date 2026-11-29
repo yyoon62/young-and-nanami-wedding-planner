@@ -52,7 +52,7 @@ class Base(unittest.TestCase):
 class Page(Base):
     def test_fourth_tab_plain_link_and_empty_state_opens_new_form(self):
         body = self.get()
-        self.assertRegex(body, r'<a href="/\?chart=buckets#net-worth" aria-current="page">Buckets</a>')
+        self.assertRegex(body, r'<a href="/\?chart=buckets" aria-current="page">Buckets</a>')
         self.assertIn("No buckets yet", body)
         self.assertIn('<details class="stack-fold bkt-new" id="bkt-new" open>', body)
         for word in ("🏠 House", "💍 Wedding", "🎓 College fund", "📺 New TV"):

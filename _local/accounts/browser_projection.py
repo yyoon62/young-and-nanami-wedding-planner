@@ -62,7 +62,7 @@ class BrowserProjection(unittest.TestCase):
             self.assertEqual(page.locator("#projection-heading").count(), 0)
             self.tab(page, "Projection").click()
             expect(self.tab(page, "Projection")).to_have_attribute("aria-current", "page")
-            self.assertRegex(page.url, r"/\?chart=projection#net-worth$")
+            self.assertRegex(page.url, r"/\?chart=projection$")
             expect(page.locator(".stack-tiles")).to_be_visible()
             expect(page.locator("svg.stack-plot")).to_be_visible()
             expect(page.locator("#projection-assumptions")).not_to_be_visible()          # folded away until asked for
