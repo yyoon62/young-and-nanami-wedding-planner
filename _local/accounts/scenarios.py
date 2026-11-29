@@ -41,14 +41,14 @@ class Field:
 _MONEY = (0, 1e9)
 # Page defaults. "placeholder" marks a number the page made up; the dashboard overrides take/live with real data.
 FIELDS = (
-    Field("wed", "Wedding budget", "💍", 0, 400000, 5000, 80000, "money", *_MONEY),
-    Field("wedm", "Wedding in", "💍", 0, INMAX, 1, 12, "months", 0, INMAX),
-    Field("price", "House price", "🏠", 400000, 3000000, 25000, 1200000, "money", *_MONEY,
+    Field("wed", "Budget", "💍", 0, 400000, 5000, 80000, "money", *_MONEY),
+    Field("wedm", "When", "💍", 0, INMAX, 1, 12, "months", 0, INMAX),
+    Field("price", "Price", "🏠", 400000, 3000000, 25000, 1200000, "money", *_MONEY,
           hint="Today's dollars; it grows with appreciation until you buy."),
-    Field("buym", "Buy in", "🏠", 0, INMAX, 1, 24, "months", 0, INMAX),
+    Field("buym", "When", "🏠", 0, INMAX, 1, 24, "months", 0, INMAX),
     Field("down", "Down payment", "🏠", 3, 40, 1, 20, "pct0", 0, 100, hint="Share of the price paid up front."),
-    Field("kids", "Children", "👶", 0, 2, 1, 2, "count", 0, 2),
-    Field("childm", "First child in", "👶", 0, INMAX, 1, 36, "months", 0, INMAX),
+    Field("kids", "How many", "👶", 0, 2, 1, 2, "count", 0, 2),
+    Field("childm", "First child", "👶", 0, INMAX, 1, 36, "months", 0, INMAX),
     # --- Details ---
     Field("take", "Take-home pay / month", "💵", 5000, 60000, 500, 20000, "money", *_MONEY,
           hint="After tax, what lands in your account."),
@@ -87,10 +87,10 @@ FRONT = ("wed", "wedm", "price", "buym", "down", "kids", "childm")      # the hi
 PLACEHOLDERS = ("wedm", "buym", "childm", "take", "live", "rent")
 
 
-def normalize(raw):
+def normalize(raw, defaults=None):
     """Only known keys, clamped to their accepted range, as floats (ints for counts and months). Unparsable values fall
-    back to the default (a typed URL must never 500)."""
-    out = dict(DEFAULTS)
+    back to `defaults` (the page's, or the household's real take-home / living expenses); a typed URL must never 500."""
+    out = dict(DEFAULTS if defaults is None else defaults)
     for key, value in raw.items():
         field = BY_ID.get(key)
         if field is None:
@@ -216,9 +216,10 @@ def verdict(v, model, money):
     if not parts:
         text = "Above a 6-month reserve"
         parts.append("You can afford this: cash stays above a 6-month reserve.")
-    sentence = " ".join(parts) + f" Tightest month: {when} ({where}), {money(low)}."
+    reason = " ".join(parts)
+    sentence = reason + f" Tightest month: {when} ({where}), {money(low)}."
     return dict(level=level, word=("Comfortable", "Tight", "Short")[level], icon=("🟢", "🟡", "🔴")[level],
-                text=text, sentence=sentence, pct=pct, when=when, where=where, early=early)
+                text=text, reason=reason, sentence=sentence, pct=pct, when=when, where=where, early=early)
 
 
 def events(v, model):

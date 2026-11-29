@@ -28,6 +28,7 @@ from logos import KNOWN_DOMAIN_SET, cached_logo, fallback_svg, institution_logo,
 from account_terms import install_terms, load_terms, parse_terms, save_terms
 from projections import install_projections
 import scenarios_store
+import scenarios_ui
 import terms_ui
 from projections_ui import projection_post, projection_redirect
 from transactions import install_transactions, sync_transactions
@@ -450,7 +451,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def send(self, code, text, kind="text/html; charset=utf-8", location=None, preview=False, scripts=False,
-             signin=False, cookies=()):
+             signin=False, cookies=(), connect=False):
         if kind.startswith("text/html") and not signin:
             if self.server.auth and not getattr(self.server, "transactions", False):
                 text = text.replace('<a href="/transactions">Transactions</a>', "", 1)
@@ -476,7 +477,9 @@ class Handler(BaseHTTPRequestHandler):
         elif preview:
             extra = "script-src 'self'; connect-src 'none'; form-action " + ("'self'" if self.server.auth else "'none'")
         elif scripts:
-            extra = "img-src 'self'; script-src 'self'; connect-src 'none'; form-action 'self'"
+            # The Scenarios tab alone fetches its own result area (same origin) when a slider moves.
+            extra = ("img-src 'self'; script-src 'self'; connect-src " + ("'self'" if connect else "'none'")
+                     + "; form-action 'self'")
         else:
             extra = "form-action 'self'"
         self.send_header("Content-Security-Policy", policy + extra)
@@ -604,7 +607,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def render_home(self, *args, **kwargs):
         status, text, scripts = self.home_page(*args, **kwargs)
-        return self.send(status, text, scripts=scripts)
+        view = args[0] if args else kwargs.get("view")
+        return self.send(status, text, scripts=scripts, connect=getattr(view, "chart", None) == "scenarios")
 
     def home_page(self, view, notices=(), error=None, status=200, open_edit=None, edit_values=None,
                   form_state=None):
@@ -629,7 +633,7 @@ class Handler(BaseHTTPRequestHandler):
                     db, scope, PEOPLE, timeline=net_worth(points), money=money, form_state=form_state,
                     has_backdated=any(p["asof"] > p["current_asof"] for p in points),
                     projection=dict(token=self.token, section_for=section_for, places=places, today=date.today(),
-                                    suggestions=not self.server.auth))
+                                    suggestions=not self.server.auth, scenario_suggestions=self.tx_enabled()))
             except ValueError as exc:
                 return 400, str(exc), False
         return status, dashboard(rows, date.today(), scope, self.token, net,
@@ -638,6 +642,19 @@ class Handler(BaseHTTPRequestHandler):
                                  use_logos=bool(self.server.logo_dir),
                                  sync_note=(sync_status.note(self.server.db) if self.server.batch else "")
                                  + (backup_status.note(self.server.db) if self.server.auth else "")), True
+
+    def scenarios_fragment(self, scope):
+        """The slider fetch: only the result area of the Scenarios tab, same guards as the page (session on the host)."""
+        try:
+            with closing(sqlite3.connect(self.server.db)) as db:
+                db.row_factory = sqlite3.Row
+                db.execute("BEGIN")
+                html = net_worth_ui.scenarios_fragment(
+                    db, scope, dict(token=self.token, section_for=section_for, places=places, today=date.today(),
+                                    suggestions=not self.server.auth, scenario_suggestions=self.tx_enabled()))
+        except ValueError as exc:
+            return self.send(400, str(exc), "text/plain; charset=utf-8")
+        return self.send(200, html, scripts=True, connect=True)
 
     def projection_rerender(self, view, currency, attempted, errors):
         """A refused assumptions save, shown inside the Projection tab with the attempted values kept."""
@@ -723,6 +740,8 @@ class Handler(BaseHTTPRequestHandler):
                 scope = net_worth_ui.parse(urlsplit(self.path).query, PEOPLE)
             except ValueError as exc:
                 return self.send(400, str(exc))
+            if scope.chart == "scenarios" and scope.params.get("fragment") == "1":
+                return self.scenarios_fragment(scope)
             notices, self.server.notices = self.server.notices, []
             return self.render_home(scope, notices=notices)
         with closing(sqlite3.connect(self.server.db)) as db:
@@ -767,6 +786,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reject(exc)
         elif not self.local_host() or self.headers.get("Origin") not in {None, f"http://{self.headers.get('Host')}"}:
             return self.send(403, "Local requests only.")
+        if self.path == scenarios_ui.PATH:
+            if not self.server.auth:
+                try:
+                    data = self.read_form(8192)
+                    self.require_csrf(data)
+                except Rejected as exc:
+                    return self.reject(exc)
+            status, body, location = scenarios_ui.post(self.server.db, data, PEOPLE)
+            return self.send(status, body, location=location)
         if self.path == "/projections":
             if not self.server.auth:
                 try:

@@ -603,6 +603,50 @@ details.advanced[open] > summary { margin-bottom: .5rem; }
   .stack-plot { height: 220px; }
 }
 /* ==== L32 end ==== */
+/* ==== L33 start: Scenarios = a miniature of the house-plan page (sliders, verdict, tiles, chart with life events) ==== */
+.stack-c-home { --k: #8a63d2; } .stack-c-short { --k: #2a78d6; }
+.stack-band.stack-c-short { fill-opacity: .25; stroke-dasharray: 5 3; }
+.stack-key.stack-c-short, .stack-tkey.stack-c-short { opacity: .3; }
+.scn-over { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.scn-low { fill: var(--surface); stroke: #2b2320; stroke-width: 2.5; }
+.scn-low-text { font-size: .76rem; font-weight: 600; fill: var(--text-secondary); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; }
+.scn-events { display: block; overflow: visible; }
+.scn-event { font-size: 1.15rem; cursor: default; }
+.scn-top { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .8rem; margin: 0 0 .5rem; }
+.scn-top .scn-hzs { margin-left: auto; }
+.scn-pills { margin: 0; }
+.scn-savebar, .scn-manage { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: 0; }
+.scn-savebar input[type=text], .scn-manage input[type=text] { width: 12rem; max-width: 100%; min-height: 34px; margin: 0; }
+.scn-savebar button, .scn-manage button { min-height: 34px; padding: .2rem .8rem; }
+.scn-unsaved { font-size: .85rem; font-weight: 700; color: var(--stale); }
+.scn-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; margin: 0 0 .6rem; }
+.scn-details .scn-grid { grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); padding-top: .4rem; }
+.scn-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: .55rem .8rem .65rem; min-width: 0; }
+.scn-card h3 { margin: 0 0 .25rem; font-size: .95rem; }
+.scn-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: .6rem; align-items: baseline; padding: .15rem 0 .25rem; }
+.scn-name { font-size: .84rem; color: var(--text-secondary); min-width: 0; }
+.scn-val { font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.scn-field input[type=range] { grid-column: 1 / -1; width: 100%; min-height: 28px; margin: 0; padding: 0; accent-color: var(--accent); }
+.scn-ph { font-size: .8em; }
+.scn-check { display: flex; align-items: center; gap: .45rem; font-size: .88rem; margin: .1rem 0 .3rem; }
+.scn-check input { width: auto; min-height: 0; margin: 0; }
+.scn-note { margin: .3rem 0 0; font-size: .8rem; color: var(--text-muted); }
+.scn-hzs { display: inline-flex; gap: .25rem; }
+.scn-hz input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.scn-hz span { display: inline-block; min-height: 32px; line-height: 20px; padding: .3rem .8rem; border-radius: 999px; cursor: pointer; font-size: .88rem; color: var(--text-secondary); }
+.scn-hz span:hover { background: var(--pill); }
+.scn-hz input:checked + span { background: var(--rose-bg); color: var(--accent); font-weight: 700; }
+.scn-hz input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 2px; }
+.scn-js .scn-update { display: none; }
+.scn-verdict { margin: 0 0 .6rem; padding: .5rem .8rem; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--border); border-left-width: 5px; }
+.scn-v0 { border-left-color: #1baf7a; } .scn-v1 { border-left-color: #eda100; } .scn-v2 { border-left-color: #e34948; }
+.scn-loading #scn-out { opacity: .55; }
+@media (max-width: 40rem) {
+  .scn-grid { grid-template-columns: minmax(0, 1fr); gap: .4rem; }
+  .scn-savebar input[type=text] { flex: 1 1 100%; width: auto; }
+  .scn-field input[type=range] { min-height: 36px; }
+}
+/* ==== L33 end ==== */
 
 /* Phone: each transaction becomes a small card so the amount and the edit drawer are never off-screen */
 @media (max-width: 40rem) {

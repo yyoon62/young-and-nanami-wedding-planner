@@ -11,9 +11,10 @@ from urllib.parse import parse_qs, urlencode
 
 from history import history_panel
 import projections_ui
+import scenarios_ui
 from projections import available_currencies, eligible_accounts
 
-CHARTS = ("history", "projection")
+CHARTS = ("history", "projection", "scenarios")
 ANCHOR = "#net-worth"
 KEEP = object()
 
@@ -30,6 +31,7 @@ class Scope(str):
         return Scope(str(self) if view is None else view, self.chart if chart is None else chart,
                      self.currency if currency is KEEP else currency)
 
+    params = {}     # the request's query (first values); the Scenarios tab reads its inputs from it
     db = None       # database path, set for form-derived scopes so a redirect never points at a vanished currency
 
     def resolved_url(self):
@@ -63,7 +65,9 @@ def parse(query, people):
     currency = values.get("currency")
     if currency is not None and (len(currency) != 1 or not re.fullmatch("[A-Z]{3}", currency[0])):
         raise ValueError("Unknown currency.")
-    return Scope(view[0], chart[0], currency[0] if currency else None)
+    scope = Scope(view[0], chart[0], currency[0] if currency else None)
+    scope.params = {k: v[0] for k, v in values.items() if v}
+    return scope
 
 
 def from_form(data, people, db_path=None):
@@ -97,14 +101,15 @@ def _tabs(scope):
         return (f'<a href="{escape(target.url(anchor=True) if chart == "history" else projection_href(target))}"'
                 + (' aria-current="page"' if scope.chart == chart else "") + f'>{label}</a>')
     return (f'<nav class="owner-tabs nw-tabs" aria-label="Net worth chart">{link("History", "history")}'
-            f'{link("Projection", "projection")}</nav>')
+            f'{link("Projection", "projection")}{link("Scenarios", "scenarios")}</nav>')
 
 
 def _chips(scope, currencies):
     if len(currencies) < 2:
         return ""
     history = scope.chart == "history"
-    chosen = scope.currency if history else (scope.currency or currencies[0])
+    chosen = scope.currency if history else (scope.currency or (scenarios_ui.default_currency(currencies)
+                                                                if scope.chart == "scenarios" else currencies[0]))
     items = ([("All", None)] if history else []) + [(code, code) for code in currencies]
     links = "".join(
         f'<a href="{escape(scope.but(currency=code).url(anchor=True))}"'
@@ -123,6 +128,22 @@ def owner_links(db, scope, people):
     return "".join(out)
 
 
+def scenarios_args(projection):
+    return dict(token=projection["token"], section_for=projection["section_for"], places=projection["places"],
+                today=projection["today"],
+                suggestions=projection.get("scenario_suggestions", projection["suggestions"]))
+
+
+def scenarios_fragment(db, scope, projection):
+    """Only the Scenarios result area (the slider fetch). ValueError(message) if the currency is not in this view."""
+    currencies = available_currencies(eligible_accounts(db, str(scope)))
+    if scope.currency and scope.currency not in currencies:
+        raise ValueError("Currency is unavailable in this view.")
+    args = scenarios_args(projection)
+    args.pop("token")
+    return scenarios_ui.fragment(db, scope, scope.currency or scenarios_ui.default_currency(currencies), scope.params, **args)
+
+
 class Net:
     def __init__(self, links, html, currencies):
         self.links, self.html, self.currencies = links, html, currencies
@@ -139,7 +160,10 @@ def build(db, scope, people, *, timeline, money, has_backdated, projection=None,
     if scope.chart == "projection":
         attempted, errors = form_state or (None, None)
         panel = projections_ui.embed(db, str(scope), scope.currency or currencies[0], attempted=attempted, errors=errors,
-                                     **projection)
+                                     **{k: v for k, v in projection.items() if k != "scenario_suggestions"})
+    elif scope.chart == "scenarios":
+        panel = scenarios_ui.build(db, scope, scope.currency or scenarios_ui.default_currency(currencies), scope.params,
+                                    **scenarios_args(projection))
     else:
         panel = history_panel(timeline, money, has_backdated=has_backdated, currency=scope.currency)
     html = (f'<div id="net-worth" class="nw"><div class="nw-bar">{_tabs(scope)}{_chips(scope, currencies)}</div>'

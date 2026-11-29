@@ -14,7 +14,11 @@ NEVER_STORED = ("liquid", "retire")
 
 
 class Refused(ValueError):
-    """A save the user can fix; the message is shown as is."""
+    """A save the user can fix. `code` is what travels in the redirect (never free text: nothing is reflected)."""
+
+    def __init__(self, message, code):
+        super().__init__(message)
+        self.code = code
 
 
 def install(db):
@@ -27,9 +31,9 @@ def install(db):
 def clean_name(raw):
     name = re.sub(r"\s+", " ", (raw or "")).strip()
     if not name:
-        raise Refused("Give the scenario a name.")
+        raise Refused("Give the scenario a name.", "name")
     if len(name) > NAME_MAX or any(not ch.isprintable() for ch in name):
-        raise Refused(f"Names are up to {NAME_MAX} characters, no control characters.")
+        raise Refused(f"Names are up to {NAME_MAX} characters, no control characters.", "name")
     return name
 
 
@@ -63,20 +67,20 @@ def load(db, scenario_id, view, currency):
 def create(db, view, currency, name, inputs):
     name = clean_name(name)
     if db.execute("SELECT COUNT(*) FROM scenarios WHERE view=? AND currency=?", (view, currency)).fetchone()[0] >= LIMIT:
-        raise Refused(f"At most {LIMIT} saved scenarios here; delete one first.")
+        raise Refused(f"At most {LIMIT} saved scenarios here; delete one first.", "limit")
     now = _now()
     try:
         return db.execute("INSERT INTO scenarios (view, currency, name, inputs, created_at, updated_at) "
                           "VALUES (?, ?, ?, ?, ?, ?)", (view, currency, name, _encode(inputs), now, now)).lastrowid
     except sqlite3.IntegrityError:
-        raise Refused(f"There is already a scenario called “{name}”.") from None
+        raise Refused(f"There is already a scenario called “{name}”.", "dup") from None
 
 
 def overwrite(db, scenario_id, view, currency, inputs):
     cur = db.execute("UPDATE scenarios SET inputs=?, updated_at=? WHERE id=? AND view=? AND currency=?",
                      (_encode(inputs), _now(), scenario_id, view, currency))
     if not cur.rowcount:
-        raise Refused("That scenario no longer exists.")
+        raise Refused("That scenario no longer exists.", "gone")
 
 
 def rename(db, scenario_id, view, currency, name):
@@ -85,9 +89,9 @@ def rename(db, scenario_id, view, currency, name):
         cur = db.execute("UPDATE scenarios SET name=?, updated_at=? WHERE id=? AND view=? AND currency=?",
                          (name, _now(), scenario_id, view, currency))
     except sqlite3.IntegrityError:
-        raise Refused(f"There is already a scenario called “{name}”.") from None
+        raise Refused(f"There is already a scenario called “{name}”.", "dup") from None
     if not cur.rowcount:
-        raise Refused("That scenario no longer exists.")
+        raise Refused("That scenario no longer exists.", "gone")
 
 
 def delete(db, scenario_id, view, currency):
