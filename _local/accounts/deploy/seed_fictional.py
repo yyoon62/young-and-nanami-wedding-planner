@@ -23,6 +23,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from projections import Assumptions, save_assumptions
+import buckets_store
 import scenarios_store
 from server import init_db
 
@@ -74,6 +75,11 @@ def seed(path, transactions=True):
             _transactions(db, checking, today)
         save_assumptions(db, "Household", "USD", Assumptions(income=Decimal(PROJECTION_INCOME)))
         scenarios_store.create(db, "Household", "USD", "Fictional Plan A", {"wed": 90000, "kids": 1})
+        savings = db.execute("SELECT id FROM accounts WHERE nickname='Fictional Savings'").fetchone()
+        if savings:
+            buckets_store.create(db, dict(name="Fictional TV", emoji="📺", target="1500", month="", owner="Joint",
+                                          mode="share", account=str(savings[0]), start="300"),
+                                 ("Young", "Nanami"), 2, "USD", today)
 
 
 def _transactions(db, checking, today):

@@ -27,6 +27,8 @@ from hosted_auth import (Auth, Config, Rejected, CHALLENGE_TTL, SESSION_TTL, db_
 from logos import KNOWN_DOMAIN_SET, cached_logo, fallback_svg, institution_logo, sanitize_domain
 from account_terms import install_terms, load_terms, parse_terms, save_terms
 from projections import install_projections
+import buckets_store
+import buckets_ui
 import scenarios_store
 import scenarios_ui
 import terms_ui
@@ -127,6 +129,7 @@ def init_db(path):
         install_history(db)
         install_projections(db)
         scenarios_store.install(db)
+        buckets_store.install(db)
         install_transactions(db)
         install_terms(db)
 
@@ -794,6 +797,15 @@ class Handler(BaseHTTPRequestHandler):
                 except Rejected as exc:
                     return self.reject(exc)
             status, body, location = scenarios_ui.post(self.server.db, data, PEOPLE)
+            return self.send(status, body, location=location)
+        if self.path == buckets_ui.PATH:
+            if not self.server.auth:
+                try:
+                    data = self.read_form(8192)
+                    self.require_csrf(data)
+                except Rejected as exc:
+                    return self.reject(exc)
+            status, body, location = buckets_ui.post(self.server.db, data, PEOPLE, places=places, today=date.today())
             return self.send(status, body, location=location)
         if self.path == "/projections":
             if not self.server.auth:

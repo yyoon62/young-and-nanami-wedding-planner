@@ -4,7 +4,7 @@
                                       [--with-transactions]
 
 Copies only the tables in hosted_guard.EXPORT_TABLES (accounts, balance history, Bridge links, account terms,
-projection assumptions) into a NEW file made by the app's own schema. Transactions, merchant rules,
+projection assumptions, saved scenarios, buckets) into a NEW file made by the app's own schema. Transactions, merchant rules,
 classifier data, sign-in state and anything added later are never read into the output. The source is opened
 read-only and never changed. The output is created 0600, refuses to replace a file, and holds real balances:
 delete it after installing it and keep it out of Git, notes and synced folders.

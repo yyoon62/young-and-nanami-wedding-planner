@@ -15,7 +15,7 @@ import sqlite3
 
 # Balance-level data that the export copies, in copy order (accounts first: its triggers write history).
 EXPORT_TABLES = ("accounts", "balance_history", "source_links", "account_terms", "projection_assumptions",
-                 "scenarios")
+                 "scenarios", "buckets", "bucket_moves")
 
 # Tables the host may legitimately hold rows in: the export, plus what the host itself writes
 # (Bridge sync quota timestamps, Google identity pins, sign-in sessions and challenges).
