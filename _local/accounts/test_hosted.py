@@ -584,6 +584,15 @@ class HostedTransactionsGated(unittest.TestCase):
                              ("6.000", "150.00"))
         self.assertEqual(request(self.server, f"/edit/{loan}", form, jar=self.a)[0] in (401, 403, 405), True)  # no Origin
 
+    def test_backed_up_note_shows_on_the_hosted_accounts_page(self):
+        import backup_status
+        html = request(self.server, "/", jar=self.a)[2].decode()
+        self.assertIn("Not backed up yet", html)
+        backup_status.record_backup(self.db)
+        html = request(self.server, "/", jar=self.a)[2].decode()
+        self.assertIn("🗄️ Backed up just now", html)
+        self.assertNotIn(str(self.db), html)
+
     def test_nav_has_no_transactions_link_on_any_page(self):
         for jar in (self.a, self.b):
             for target in ("/", "/?view=Young", "/?chart=projection", "/servicers", "/new", "/federal-preview"):

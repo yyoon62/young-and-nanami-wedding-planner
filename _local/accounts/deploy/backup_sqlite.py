@@ -12,6 +12,8 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import backup_retention
+import backup_status
 from hosted_auth import AUTH_TABLES, db_path, external, offline_lock, private, state_lock
 from hosted_guard import describe, violations, EXPORT_COMMAND
 from server import DEFAULT_DB
@@ -121,6 +123,11 @@ def backup(path, dry_run):
         os.unlink(stage)
     sync_directory(destination)
     print(f"Encrypted backup written: {target.name}")
+    try:                                    # bookkeeping must never turn a good backup into a failed unit
+        backup_status.record_backup(path)
+        print(f"Old archives removed: {backup_retention.prune(destination)}")
+    except OSError as exc:
+        print(f"Backup stamp or pruning skipped ({type(exc).__name__}).")
 
 
 def restore(path, archive, dry_run):

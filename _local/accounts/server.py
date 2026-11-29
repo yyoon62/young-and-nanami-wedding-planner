@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from servicers import servicer_get
 from bridge import Bridge, Problem
 from bulk import Batch, schema
+import backup_status
 import sync_status
 import notify
 from history import install as install_history, net_worth
@@ -633,7 +634,8 @@ class Handler(BaseHTTPRequestHandler):
                                  has_sync=bool(self.server.batch), notices=notices, error=error,
                                  open_edit=open_edit, edit_values=edit_values,
                                  use_logos=bool(self.server.logo_dir),
-                                 sync_note=sync_status.note(self.server.db) if self.server.batch else ""), True
+                                 sync_note=(sync_status.note(self.server.db) if self.server.batch else "")
+                                 + (backup_status.note(self.server.db) if self.server.auth else "")), True
 
     def projection_rerender(self, view, currency, attempted, errors):
         """A refused assumptions save, shown inside the Projection tab with the attempted values kept."""

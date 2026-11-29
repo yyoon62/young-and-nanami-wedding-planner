@@ -7,6 +7,7 @@ import sqlite3
 import sys
 import subprocess
 import tempfile
+import time
 import unittest
 
 from demo_batch import Demo
@@ -86,6 +87,9 @@ class BackupFlow(unittest.TestCase):
                     archive, = self.destination.iterdir()
                     self.assertEqual(archive.suffix, ".gpg")
                     self.assertEqual(archive.stat().st_mode & 0o777, 0o600)
+                    stamp = db_path.parent / "last-backup"          # L25: the dashboard's "Backed up N h ago"
+                    self.assertEqual(stamp.stat().st_mode & 0o777, 0o600)
+                    self.assertLess(abs(float(stamp.read_text()) - time.time()), 120)
                     self.assertNotIn(account["nickname"].encode(), archive.read_bytes())
                 self.assertIn("Stop the hosted dashboard", self.invoke("restore", db_path, "--archive", archive,
                                                                         "--dry-run", home=self.recovery, okay=False))
@@ -127,7 +131,7 @@ class BackupFlow(unittest.TestCase):
         self.assertIn("sessions and sign-in challenges revoked",
                       self.invoke("restore", db_path, "--archive", archive, home=self.recovery))
         self.assertEqual({p.name for p in self.state.iterdir()},
-                         {"fictional.db", "fictional.db.hosted-lock", "fictional.db.backup-lock"})
+                         {"fictional.db", "fictional.db.hosted-lock", "fictional.db.backup-lock", "last-backup"})
         with closing(sqlite3.connect(db_path)) as db:
             self.assertEqual(db.execute("SELECT nickname,balance,currency,asof FROM accounts WHERE nickname=?",
                                         (account["nickname"],)).fetchall(),

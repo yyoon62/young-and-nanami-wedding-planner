@@ -1,6 +1,7 @@
 """Pi health for Discord (L31): a daily digest and an hourly problem check, both to #pi-health.
 
     python3 pi_health.py digest     # one summary message, no ping
+    python3 pi_health.py rehearsed  # record that a restore rehearsal just succeeded (digest nags after 90 days)
     python3 pi_health.py check      # silent unless a problem STARTS (pings), persists 24 h (pings again) or ENDS (no ping)
 
 Only numbers and fixed phrases are posted: uptime, load, temperature, disk and memory use, which of OUR services
@@ -22,6 +23,7 @@ import time
 import urllib.request
 
 import backup_check
+import backup_status
 import notify
 from sync_status import STALE_AFTER, ago, last_ok
 
@@ -106,6 +108,8 @@ def probe(db=DB, backup_dir=None, *, clock=time.time):
     facts["backup_age"], facts["backup_bytes"] = newest_backup(folder)
     facts["backup_checks"] = backup_check.check(folder, os.environ.get("ACCOUNTS_BACKUP_RECIPIENT", "").upper() or None,
                                                 require_drive=os.environ.get("ACCOUNTS_BACKUP_REQUIRE_DRIVE") == "1")
+    stamp = backup_status.last_rehearsal(db)
+    facts["rehearsal_age"] = None if stamp is None else facts["now"] - stamp
     last = last_ok(db)
     facts["sync_age"] = None if last is None else facts["now"] - last
     facts["requests"] = notify.requests_used(db)
@@ -165,6 +169,13 @@ def digest_text(f):
     sync = "never" if f.get("sync_age") is None else ago(f["sync_age"])
     used = f" · requests {f['requests']}/24" if f.get("requests") is not None else ""
     lines.append(f"• 🗄️ newest backup {backup} · 🔄 last sync {sync}{used}")
+    age = f.get("rehearsal_age")
+    if age is None:
+        lines.append("• 🧪 restore never rehearsed: do one soon")
+    elif age > backup_status.REHEARSAL_DUE:
+        lines.append(f"• 🧪 ⚠️ last restore rehearsal {round(age / 86400)} days ago: do one soon")
+    else:
+        lines.append(f"• 🧪 restore rehearsed {ago(age)}")
     found = problems(f)
     lines.append("• ⚠️ " + "; ".join(found.values()) if found else "• ✅ nothing needs attention")
     return "\n".join(lines)
@@ -223,9 +234,13 @@ def check(config, f, state=STATE):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("action", choices=("digest", "check"))
+    parser.add_argument("action", choices=("digest", "check", "rehearsed"))
     parser.add_argument("--db", type=Path, default=DB)
     args = parser.parse_args(argv)
+    if args.action == "rehearsed":                  # run by hand after a successful restore rehearsal
+        backup_status.record_rehearsal(args.db)
+        print("pi_health: restore rehearsal recorded as today.")
+        return 0
     config = notify.load()
     if not config:
         print("pi_health: notifications are off (no usable notify.env); nothing sent.")
