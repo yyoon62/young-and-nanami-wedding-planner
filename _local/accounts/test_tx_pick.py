@@ -32,7 +32,7 @@ class Pick(Fixture, unittest.TestCase):
 
     def test_one_click_pick_changes_only_that_row_and_is_manual(self):
         result = self.post(self.fuel, pick="Transport")
-        self.assertEqual(result.location, "/transactions?month=2026-11&view=Household&currency=&q=&pending=0&cat=&review="
+        self.assertEqual(result.location, "/transactions?month=2026-11&view=Household&currency=&q=&pending=1&cat=&review="
                                           f"#tx-{self.fuel}")
         rows = [r for r in self.snap().rows if r["description"] == "Harbor Fuel"]
         self.assertEqual(sorted((r["category"], r["category_source"]) for r in rows),

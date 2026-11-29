@@ -20,7 +20,7 @@ from html import escape as _esc  # noqa: F401
 from decimal import Decimal
 from tx_range import DEFAULT_PERIOD, PERIODS, comparisons as period_comparisons, earliest_date, resolve_span
 from tx_bars import CURRENT, legend_chip, ordered, stacked_bar, tooltip
-from tx_filters import currency_tabs, find_form, pending_toggle, period_tabs, view_tabs
+from tx_filters import currency_tabs, find_form, min_tabs, month_picker, pending_toggle, period_tabs, view_tabs
 from tx_info import info_box, notes_html
 from tx_money import fmt, fmt_exact, sign_of
 from tx_periods import month_add, month_label, spending_comparison
@@ -37,7 +37,13 @@ from tx_classifier import (enabled as classifier_enabled, get_setting, load_key,
 TRANSACTIONS = "/transactions"
 EDIT = TRANSACTIONS + "/edit"
 SYNC = TRANSACTIONS + "/sync"
-_FILTERS = ("period", "month", "view", "currency", "q", "pending", "cat", "review")
+_FILTERS = ("period", "month", "from", "to", "view", "currency", "q", "pending", "cat", "review", "min")
+MAX_RANGE_MONTHS = 60
+MIN_AMOUNTS = ("", "500", "1000")        # "larger than" list filters; the list only, never the totals
+
+
+def month_index(month):
+    return int(month[:4]) * 12 + int(month[5:]) - 1
 ROW_CAP = 500        # a long period (All) lists the newest 500 rows and says so; totals and bars use every row
 _MOVED = re.compile(r"(Young|Nanami|Unspecified)-([1-9][0-9]{0,18})")   # one-shot GET note after an owner click, not a filter
 
@@ -83,14 +89,26 @@ def _filters(data, allowed_views, default_month=None):
             month_dates(month)
         except ValueError as exc:
             raise RouteProblem(400, str(exc)) from None
-    currency, q, pending, category, review = (data.get(k, default) for k, default in
-                                              (("currency", ""), ("q", ""), ("pending", "0"), ("cat", ""), ("review", "")))
+    first, last = data.get("from", ""), data.get("to", "")
+    if first or last:              # a range of months (either end alone = that one month); wins over the period
+        first, last = first or last, last or first
+        try:
+            month_dates(first), month_dates(last)
+        except ValueError as exc:
+            raise RouteProblem(400, str(exc)) from None
+        first, last = sorted((first, last))
+        if month_index(last) - month_index(first) >= MAX_RANGE_MONTHS:
+            raise RouteProblem(400, f"Choose at most {MAX_RANGE_MONTHS} months.")
+        month = ""
+    currency, q, pending, category, review, floor = (data.get(k, default) for k, default in
+                                                     (("currency", ""), ("q", ""), ("pending", "1"), ("cat", ""),
+                                                      ("review", ""), ("min", "")))
     if ((currency and not CURRENCY.fullmatch(currency)) or len(q) > 100
             or (q and not q.isprintable()) or pending not in ("0", "1") or review not in ("", "1")
-            or len(category) > 48 or (category and not category.isprintable())):
+            or floor not in MIN_AMOUNTS or len(category) > 48 or (category and not category.isprintable())):
         raise RouteProblem(400, "Invalid transaction filter.")
-    return dict(period=period, month=month, view=view, currency=currency, q=q, pending=pending, cat=category,
-                review=review)
+    return {"period": period, "month": month, "from": first, "to": last, "view": view, "currency": currency,
+            "q": q, "pending": pending, "cat": category, "review": review, "min": floor}
 
 
 def _hidden(data, **extra):
@@ -103,11 +121,9 @@ def _option(value, label, chosen):
 
 
 def _location(filters):
-    keep = dict(filters)
-    if keep.get("month"):
-        keep.pop("period", None)       # an old month= link: the month decides, no period is written
-    else:
-        keep.pop("month", None)
+    keep = {k: v for k, v in filters.items() if k not in ("month", "from", "to", "min") or v}
+    if keep.get("month") or keep.get("from"):
+        keep.pop("period", None)       # a month or a range of months decides; no period is written
     return TRANSACTIONS + "?" + urlencode(keep)
 
 
@@ -319,8 +335,9 @@ def _summary_card(currency, t, cmp, f):
 
 
 def _short_location(f):
-    """The page URL with only the non-default filters written (month and view always)."""
-    keep = {k: v for k, v in f.items() if k == "view" or (v not in ("", "0") and (k != "period" or v != DEFAULT_PERIOD))}
+    """The page URL with only the non-default filters written (view always)."""
+    defaults = {"period": DEFAULT_PERIOD, "pending": "1"}
+    keep = {k: v for k, v in f.items() if k == "view" or (v != "" and v != defaults.get(k, ""))}
     return f"{TRANSACTIONS}?{urlencode(keep)}"
 
 
@@ -424,17 +441,16 @@ def render_transactions(db, query, *, token, allowed_views, can_sync=False, toda
             f'<nav class="month-nav" aria-label="Month"><a class="month-step" href="{escape(nav_args(month_add(f["month"], -1)))}" '
             f'rel="prev">← {escape(month_label(month_add(f["month"], -1)))}</a>'
             f'<strong>{escape(month_label(f["month"]))}</strong>{next_link}</nav>')
-    search = (stepper + '<div class="tx-bar">' + period_tabs(f, _location) + view_tabs(f, allowed_views, _location)
-              + currency_tabs(f, currencies, _location) + pending_toggle(f, _location)
+    search = (stepper + '<div class="tx-bar">' + period_tabs(f, _location) + month_picker(f, _location, TRANSACTIONS, _hidden, today)
+              + view_tabs(f, allowed_views, _location) + currency_tabs(f, currencies, _location)
+              + pending_toggle(f, _location) + min_tabs(f, _location)
               + find_form(f, TRANSACTIONS, _hidden) + '</div>')
     sync = ""
     if can_sync and "Household" in allowed_views:
         sync = (f'<form method="post" action="{SYNC}" class="drawer-form">'
                 + _hidden(f, token=token)
                 + '<div class="drawer-left"><button title="Refreshes all linked accounts. Shares the balance sync '
-                'quota.">Sync transactions</button>'
-                '<label><input type="checkbox" name="include_pending" value="1">'
-                ' Request pending as well</label></div></form>')
+                'quota.">Sync transactions</button></div></form>')
     coverage = []
     for r in snap.coverage:
         if r["end_at"] is not None:
@@ -468,6 +484,8 @@ def render_transactions(db, query, *, token, allowed_views, can_sync=False, toda
                 and q not in _flow_label(r).casefold():
             return False
         if f["cat"] and (r["category"] or "Uncategorized").casefold() != f["cat"].casefold():
+            return False
+        if f["min"] and abs(Decimal(r["amount"])) <= Decimal(f["min"]):
             return False
         return f["review"] != "1" or r["flow"] == "Review card credit"
 
@@ -526,10 +544,10 @@ def render_transactions(db, query, *, token, allowed_views, can_sync=False, toda
     return (
         '<script defer src="/dashboard.js"></script>'
         '<section class="history" aria-labelledby="cash-flow"><h2 id="cash-flow">Monthly cash flow</h2>'
-        + alert + moved + search + sync + '<div class="tx-tools">' + _auto_checkbox(db, f, token)
+        + alert + moved + search + sync + '<div class="tx-tools">' + _auto_checkbox(db, f, token) + '</div>' + summary
+        + '</section><section><h2>Transactions</h2>' + cat_chip + review_chip + table
         + info_box(coverage, can_sync=can_sync and "Household" in allowed_views,
-                   categories_html=_categories_info(db, f, token)) + '</div>' + summary
-        + '</section><section><h2>Transactions</h2>' + cat_chip + review_chip + table + '</section>')
+                   categories_html=_categories_info(db, f, token)) + '</section>')
 
 
 @dataclass(frozen=True)
@@ -593,10 +611,9 @@ def post_transactions(db, path, body, *, token, allowed_views, can_sync=False):
     if path == SYNC:
         if not can_sync or "Household" not in allowed_views:
             raise RouteProblem(403, "Transaction sync not authorized or unavailable.")
-        pending = data.get("include_pending", "0")
-        if pending not in ("0", "1"):
+        if data.get("include_pending", "1") not in ("0", "1"):
             raise RouteProblem(400, "Invalid pending option.")
-        return PostResult(_location(f), True, pending == "1")
+        return PostResult(_location(f), True, True)       # pending items are always requested (and shown by default)
     if data.get("action") in ("classifier", "classify_now"):
         return _classifier_action(db, data, f)
     picked = [k for k in ("pick", "pick_new") if k in data]

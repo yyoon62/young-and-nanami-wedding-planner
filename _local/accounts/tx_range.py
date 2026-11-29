@@ -49,6 +49,10 @@ def resolve_span(f, today, earliest=None):
     if f.get("month"):
         start, end = month_dates(f["month"])
         return Span(start, end, "month", month_label(f["month"]), f["month"])
+    if f.get("from"):
+        start, end = month_dates(f["from"])[0], month_dates(f["to"])[1]
+        first, last = month_label(f["from"]), month_label(f["to"])
+        return Span(start, end, "range", first if f["from"] == f["to"] else f"{first} to {last}")
     key = f.get("period") or DEFAULT_PERIOD
     end = today + timedelta(days=1)
     if key == "30d":
@@ -75,7 +79,8 @@ def previous_span(span):
         month = before.isoformat()[:7]
         start, end = month_dates(month)
         return Span(start, end, "month", month_label(month), month)
-    return Span(span.start - timedelta(days=span.days), span.start, span.key, PREVIOUS[span.key])
+    return Span(span.start - timedelta(days=span.days), span.start, span.key,
+                PREVIOUS.get(span.key) or f"the previous {span.days} days")
 
 
 def earliest_date(db):
@@ -93,7 +98,7 @@ def covered(accounts, span):
 def notes(accounts, span, today):
     """Plain-language reasons the numbers may not be the whole period; [] when nothing applies."""
     out = []
-    if span.key == "month" and span.start <= today < span.end:
+    if span.key in ("month", "range") and span.start <= today < span.end:
         out.append("📅 Month in progress")
     if not accounts:
         return out

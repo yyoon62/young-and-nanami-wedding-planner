@@ -66,10 +66,46 @@ def find_form(f, action, hidden):
 def period_tabs(f, loc):
     """30d · 90d · 6m · YTD · 1y · All as links. With an old `month=` link no tile is lit and a removable chip names
     the month (the stepper above it walks months)."""
-    tabs = "".join(_tab(TILES[key], loc(dict(f, period=key, month="")), not f["month"] and f["period"] == key,
+    tabs = "".join(_tab(TILES[key], loc(dict(f, period=key, month="", **{"from": "", "to": ""})),
+                        not f["month"] and not f["from"] and f["period"] == key,
                         NAMES[key].capitalize()) for key in PERIODS)
     chip = ""
     if f["month"]:
         chip = (f'<a class="filter-chip tx-monthchip" href="{escape(loc(dict(f, month="")))}" '
                 f'title="Back to the rolling periods">📅 {escape(month_label(f["month"]))} ✕</a>')
     return f'<nav class="owner-tabs tx-tabs tx-periods" aria-label="Period">{tabs}</nav>{chip}'
+
+
+def _range_label(f):
+    first, last = month_label(f["from"]), month_label(f["to"])
+    return first if f["from"] == f["to"] else f"{first} – {last}"
+
+
+def month_picker(f, loc, action, hidden, today):
+    """One "📅 Months" button: the last twelve months as one-click links, and From / To for any other range."""
+    here = today.year * 12 + today.month - 1
+    months = [f"{n // 12:04d}-{n % 12 + 1:02d}" for n in range(here - 11, here + 1)]
+    grid = "".join(_tab(escape(month_label(m)[:3]) + (f" {m[2:4]}" if m[5:] == "01" or m == months[0] else ""),
+                        loc(dict(f, month="", **{"from": m, "to": m})),
+                        f["from"] == f["to"] == m, month_label(m)) for m in months)
+    keep = {k: v for k, v in f.items() if k not in ("month", "from", "to", "period")}
+    form = (f'<form method="get" action="{action}" class="tx-range">{hidden(keep)}'
+            f'<label>From <input type="text" name="from" value="{escape(f["from"])}" placeholder="YYYY-MM" '
+            f'pattern="[0-9]{{4}}-[0-9]{{2}}" maxlength="7" required></label>'
+            f'<label>To <input type="text" name="to" value="{escape(f["to"])}" placeholder="YYYY-MM" '
+            f'pattern="[0-9]{{4}}-[0-9]{{2}}" maxlength="7"></label><button>Show</button></form>')
+    active = bool(f["from"])
+    summary = f'📅 {escape(_range_label(f))}' if active else "📅 Months"
+    clear = (f'<a class="filter-chip tx-monthchip" href="{escape(loc(dict(f, **{"from": "", "to": ""})))}" '
+             'title="Back to the rolling periods" aria-label="Clear the month range">✕</a>' if active else "")
+    return (f'<details class="tx-months{" on" if active else ""}"><summary>{summary}</summary>'
+            f'<div class="tx-months-pop"><nav class="owner-tabs tx-tabs tx-month-grid" aria-label="Month">{grid}</nav>'
+            f'{form}</div></details>{clear}')
+
+
+def min_tabs(f, loc):
+    """List-only filter: transactions larger than $500 / $1,000 (money in or out). Click again to clear."""
+    tabs = "".join(_tab(label, loc(dict(f, min="" if f["min"] == value else value)), f["min"] == value,
+                        f"Only transactions larger than {label[5:]}" if f["min"] != value else "Show all amounts")
+                   for value, label in (("500", "&gt; $500"), ("1000", "&gt; $1,000")))
+    return f'<nav class="owner-tabs tx-tabs" aria-label="Amount">{tabs}</nav>'

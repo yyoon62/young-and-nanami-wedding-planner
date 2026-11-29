@@ -158,11 +158,11 @@ class BrowserTx(unittest.TestCase):
             self.assertEqual(views.locator("a[aria-current]").count(), 0)
             expect(page.locator("tr.acct-row", has_text="PAYROLL")).to_have_count(1)
             with page.expect_navigation():
-                page.get_by_role("link", name="⏳ Pending").click()
-            self.assertIn("pending=1", page.url)
-            expect(page.locator("nav[aria-label=Pending] a[aria-current=page]")).to_have_count(1)
+                page.get_by_role("link", name="⏳ Pending").click()               # shown by default: a click hides it
+            self.assertIn("pending=0", page.url)
+            expect(page.locator("nav[aria-label=Pending] a[aria-current=page]")).to_have_count(0)
             page.reload()
-            expect(page.locator("nav[aria-label=Pending] a[aria-current=page]")).to_have_count(1)
+            expect(page.locator("nav[aria-label=Pending] a[aria-current=page]")).to_have_count(0)
             self.assertEqual(self.errors, [])
 
     def test_period_tiles_are_links_that_change_totals_list_and_survive_reload_and_old_month_links_work(self):
@@ -312,8 +312,8 @@ class BrowserTx(unittest.TestCase):
                 self.assertLessEqual(box["height"], 30, blocks.nth(i).inner_text())      # one line at 1280 px
             self.assertFalse(page.locator(".tx-info-body").is_visible())
             page.locator("details.tx-info > summary").click()
-            expect(page.locator(".tx-info-body")).to_contain_text("the matching bank payment still counts as spending")
-            expect(page.locator(".tx-info-body")).to_contain_text("a linked account has no data before that date")
+            expect(page.locator(".tx-info-body")).to_contain_text("the bank payment still counts as spending")
+            expect(page.locator(".tx-info-body")).to_contain_text("nothing is extrapolated")
         with block_network(allow_loopback=True), running(self.path) as origin, \
                 self.browser({"width": 390, "height": 844}) as page:
             page.goto(origin + "/transactions?month=2026-11")

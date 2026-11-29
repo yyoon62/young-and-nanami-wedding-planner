@@ -34,19 +34,12 @@ class Language(Fixture, unittest.TestCase):
 
 
 OLD_SUBSTANCE = (
-    "including refunds; it is not verified income", "income minus spending for the period", "not measured savings",
-    "unmatched card payments are left out of the totals; a bank payment that is not matched or marked as a transfer stays in spending",
-    "Automatic card matching requires corroboration on both available legs", "Checking and savings matches are suggestions only",
-    "A manual transfer choice overrides a merchant rule, which overrides automatic classification",
-    "Requested windows do not prove institution completeness or retention", "Current-month figures are provisional",
-    "Excluded accounts do not contribute", "Individual views include joint accounts", "List filters do not change totals",
-    "Merchant rules match the cleaned merchant name (dates, store and reference numbers removed) on the same account and currency",
-    "a category you set on one row by hand always wins over a rule", "posted date (UTC)", "local-midnight stamp east of UTC",
-    "month filters use the same date", "Hover a chip for the comparison with last month", "unmatched card payments are excluded",
-    "Click a chip to filter the list", "balance sync quota")
-NEW_SUBSTANCE = ("the matching bank payment still counts as spending until it is matched or marked Transfer too",
-                 "📅 Data from 30 Aug only = a linked account has no data before that date", "📅 Month in progress",
-                 "on a pending row it is lost if the bank changes the transaction id", "↺ resets it")
+    "Income includes refunds", "Net is income minus spending, not measured savings",
+    "pending items and unmatched card payments are left out of the totals",
+    "A category you pick by hand beats a merchant rule, which beats automatic sorting",
+    "List filters never change the totals", "posted date (UTC)", "balance sync quota")
+NEW_SUBSTANCE = ("the bank payment still counts as spending until it is matched or marked Transfer too",
+                 "nothing is extrapolated", "Young and Nanami views include joint accounts", "↺ resets it")
 
 
 class Text(Fixture, unittest.TestCase):

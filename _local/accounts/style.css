@@ -436,7 +436,7 @@ details.advanced[open] > summary { margin-bottom: .5rem; }
 .c6 { --c: #7a5bb5; } .c7 { --c: #3aa6a0; } .c8 { --c: #62b3e3; } .c9 { --c: #c5605a; } .c10 { --c: #6b7f94; } .c11 { --c: #8d6e3f; }
 .c12 { --c: #e08aa0; } .c13 { --c: #9bb55a; } .c14 { --c: #7c6f66; } .c15 { --c: #b9a99d; } .cu { --c: #cfc7c0; }
 .tx-notes { list-style: none; margin: .1rem 0 .3rem; padding: 0; color: var(--text-secondary); font-size: .86rem; line-height: 1.5; }
-.tx-info { margin: 0 0 .5rem; }
+.tx-info { margin: .8rem 0 .5rem; text-align: left; }
 .tx-info > summary { margin-top: .1rem; font-size: .88rem; }
 .tx-info-body { margin: .3rem 0 0; padding: .1rem .9rem .5rem; background: #fcf9f5; border: 1px solid var(--border);
   border-radius: 10px; font-size: .86rem; color: var(--text-secondary); }
@@ -523,6 +523,19 @@ details.advanced[open] > summary { margin-bottom: .5rem; }
 .tx-tabs .cur { background: var(--rose-bg); color: var(--accent); font-weight: 700; }
 .owner-tabs.tx-tabs a[aria-current] { background: var(--rose-bg); color: var(--accent); font-weight: 700; }
 .tx-monthchip { text-decoration: none; font-size: .84rem; }
+.tx-months { position: relative; }
+.tx-months > summary { display: inline-flex; align-items: center; min-height: 30px; padding: .2rem .8rem; border-radius: 999px;
+  background: var(--pill); font-size: .88rem; cursor: pointer; list-style: none; }
+.tx-months > summary::-webkit-details-marker { display: none; }
+.tx-months.on > summary { background: var(--rose-bg); color: var(--accent); font-weight: 700; }
+.tx-months-pop { position: absolute; z-index: 20; top: calc(100% + .3rem); left: 0; width: max-content; max-width: 92vw; padding: .6rem .7rem;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 6px 18px rgba(43,35,32,.14); }
+.tx-month-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: .3rem; }
+.tx-month-grid a { justify-content: center; white-space: nowrap; }
+.tx-range { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; margin: .6rem 0 0; padding-top: .55rem; border-top: 1px solid var(--border); font-size: .86rem; }
+.tx-range label { display: inline-flex; align-items: center; gap: .3rem; color: var(--text-secondary); }
+.tx-range input { width: 6.2rem; min-height: 30px; margin: 0; padding: .2rem .5rem; font-size: .88rem; }
+.tx-range button { min-height: 30px; padding: .2rem .9rem; font-size: .88rem; }
 .tx-find { flex: 1 1 11rem; max-width: 20rem; margin: 0 0 0 auto; }
 .tx-find input { min-height: 32px; margin: 0; padding: .2rem .7rem; font-size: .88rem; }
 /* Category chip menu (part 6): the Accounts .inline-pop / .sec-chip / .sec-menu, floated over the table. */
