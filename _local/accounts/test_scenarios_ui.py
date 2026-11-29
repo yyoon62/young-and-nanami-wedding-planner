@@ -118,6 +118,24 @@ class Page(Base):
         self.assertIn(f"${round(model.cash):,} cash to buy", body)
 
 
+class IncomePresets(Base):
+    def test_presets_are_plain_links_that_fill_the_income_change(self):
+        _, _, body = self.get("chart=scenarios")
+        for label in ("Job loss, 2 years", "Stay-at-home parent", "New job, lower pay", "New job, higher pay", "No income change"):
+            self.assertIn(label, body)
+        href = re.search(r'<a href="([^"]+)">🏡 Stay-at-home parent', body)[1].replace("&amp;", "&")
+        status, _, page = fetch(self.srv, href)
+        self.assertEqual(status, 200)
+        self.assertRegex(page, r'name="jobdur" min="[\d.]+" max="[\d.]+" step="1" value="0"')
+        self.assertIn('name="jobon" value="1" checked', page)
+        self.assertIn("from then on", page)                    # the event marker says it lasts
+
+    def test_a_raise_and_for_good_display_sensibly(self):
+        _, _, page = self.get("chart=scenarios&f=1&jobon=1&joblost=-3000&jobdur=0&jobm=12")
+        self.assertIn("+$3,000/mo from then on", page)
+        self.assertIn("for good", page)
+
+
 class Layout(Base):
     def test_second_child_is_a_front_control_and_sliders_sit_below_the_chart(self):
         _, _, body = self.get("chart=scenarios")

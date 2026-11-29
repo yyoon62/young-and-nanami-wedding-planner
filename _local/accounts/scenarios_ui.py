@@ -78,6 +78,8 @@ def show(field, value, currency):
 
 
 def duration(m):
+    if m == 0:
+        return "for good"
     return f"{m // 12} year" + ("" if m == 12 else "s") if m % 12 == 0 else f"{m} month" + ("" if m == 1 else "s")
 
 
@@ -233,7 +235,22 @@ def _manage(selected, selected_name):
             f'<button {f} name="action" value="rename" class="secondary">✏️ Rename</button></div>')
 
 
-def _details(inputs, currency, income_note, selected, selected_name):
+def _presets(scope, inputs, years, selected):
+    """One-click what-ifs for the income change: links to the same page with those inputs filled in (no JavaScript)."""
+    take = inputs["take"]
+    part = lambda share: float(round(take * share / 500) * 500)
+    options = (("💼 Job loss, 2 years", dict(jobon=1, joblost=part(.4), jobm=30, jobdur=24)),
+               ("🏡 Stay-at-home parent", dict(jobon=1, joblost=part(.5), jobm=int(inputs["childm"]), jobdur=0)),
+               ("🔄 New job, lower pay", dict(jobon=1, joblost=part(.15), jobm=12, jobdur=0)),
+               ("🔄 New job, higher pay", dict(jobon=1, joblost=-part(.15), jobm=12, jobdur=0)),
+               ("✖️ No income change", dict(jobon=0)))
+    links = "".join(f'<a href="{escape(url(scope, years=years, scenario=selected, inputs={**inputs, **changes}))}">{label}</a>'
+                    for label, changes in options)
+    return (f'<nav class="owner-tabs scn-presets" aria-label="Income change presets">{links}</nav>'
+            '<p class="scn-note">Presets fill in the sliders below; adjust them to match. A negative amount is a raise.</p>')
+
+
+def _details(scope, years, inputs, currency, income_note, selected, selected_name):
     sliders = lambda ids: "".join(_slider(scenarios.BY_ID[i], inputs[i], currency) for i in ids)
     job_on = "checked" if inputs["jobon"] else ""
     return (
@@ -244,8 +261,9 @@ def _details(inputs, currency, income_note, selected, selected_name):
         f'<div class="scn-card"><h3>🏦 Mortgage &amp; home</h3>{sliders(("rate", "close", "tax", "ins", "maint", "util", "appr", "furn"))}</div>'
         f'<div class="scn-card"><h3>📈 Savings</h3>{sliders(("ret",))}</div>'
         f'<div class="scn-card"><h3>👶 Child costs</h3>{sliders(("birth", "childc", "childc3", "childc2", "childc4"))}</div>'
-        f'<div class="scn-card"><h3>💼 What if</h3><label class="scn-check"><input type="checkbox" name="jobon" value="1" '
-        f'{job_on}> Spouse loses a job</label>{sliders(("joblost", "jobm", "jobdur"))}</div>'
+        f'<div class="scn-card"><h3>💼 What if: income changes</h3>{_presets(scope, inputs, years, selected)}'
+        f'<label class="scn-check"><input type="checkbox" name="jobon" value="1" {job_on}> Income change is on</label>'
+        f'{sliders(("joblost", "jobm", "jobdur"))}</div>'
         f'<div class="scn-card"><h3>🗂️ Saved scenarios</h3>{_manage(selected, selected_name)}</div>'
         '</div></details>')
 
@@ -274,7 +292,9 @@ def _events(v, model, currency):
         elif kind == "house":
             text = f"−{usd(cash)} cash (down payment + closing + furnishing)"
         elif kind == "job":
-            text = f"−{usd(v['joblost'])}/mo for {duration(int(v['jobdur']))}"
+            sign = "−" if v["joblost"] >= 0 else "+"
+            span = "from then on" if v["jobdur"] == 0 else f"for {duration(int(v['jobdur']))}"
+            text = f"{sign}{usd(v['joblost'])}/mo {span}"
         else:
             text = f"−{usd(cash)} one-time, then {usd(v['childc'])}/mo for early years"
         out.append((month, kind, label, text))
@@ -373,7 +393,7 @@ def build(db, scope, currency, params, *, token, section_for, places, today, sug
           f'<div id="scn-out" aria-live="polite">{out}</div>'
           f'<details class="stack-fold scn-events-fold" open><summary>🎛️ Wedding, house and children</summary>{front}</details>'
           '<button class="secondary scn-update">↻ Update</button>'
-          f'{info()}{_details(inputs, currency, income_note, selected, selected_name)}</form>'
+          f'{info()}{_details(scope, years, inputs, currency, income_note, selected, selected_name)}</form>'
         + f'<form method="post" action="{PATH}" id="{FORM_ID}">{_hidden_copies(token, scope, currency, years, selected, inputs)}</form>'
         '</section>')
 

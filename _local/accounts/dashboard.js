@@ -221,7 +221,7 @@
   const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
   const inText = m => m === 0 ? "now" : m % 12 === 0 ? "in " + plural(m / 12, "year") : m < 12 ? "in " + plural(m, "month")
     : "in " + (Math.round(m / 12 * 10) / 10) + " years";
-  const span = m => m % 12 === 0 ? plural(m / 12, "year") : plural(m, "month");
+  const span = m => m === 0 ? "for good" : m % 12 === 0 ? plural(m / 12, "year") : plural(m, "month");
   const format = (label, v) => {
     switch (label.dataset.kind) {
       case "money": return money(v);

@@ -73,10 +73,13 @@ FIELDS = (
     Field("childc2", "Child, ages 5 to 12 / month", "👶", 0, 5000, 100, 1500, "money", *_MONEY),
     Field("childc4", "Child, ages 13 to 18 / month", "👶", 0, 5000, 100, 1100, "money", *_MONEY),
     Field("gap", "Second child after", "👶", 6, 60, 1, 30, "months", 6, 60),
-    Field("jobon", "Spouse loses a job", "💼", 0, 1, 1, 0, "toggle", 0, 1),
-    Field("joblost", "Take-home lost / month", "💼", 0, 30000, 500, 8000, "money", *_MONEY),
-    Field("jobm", "Job loss starts in", "💼", 0, INMAX, 1, 30, "months", 0, INMAX),
-    Field("jobdur", "Lasts", "💼", 1, 60, 1, 24, "months", 1, 60),
+    # L33 extension of the page's "spouse loses a job": any income change (job loss, stay-at-home, a new job at another
+    # pay). `joblost` may be negative (a raise); `jobdur` 0 = for good. The page's own cases (duration >= 1, loss >= 0)
+    # compute exactly as before (golden test).
+    Field("jobon", "Income change", "💼", 0, 1, 1, 0, "toggle", 0, 1),
+    Field("joblost", "Take-home lost / month (negative = a raise)", "💼", -30000, 30000, 500, 8000, "money", -1e9, 1e9),
+    Field("jobm", "Starts in", "💼", 0, INMAX, 1, 30, "months", 0, INMAX),
+    Field("jobdur", "Lasts (0 = for good)", "💼", 0, 120, 1, 24, "months", 0, 360),
 )
 BY_ID = {f.id: f for f in FIELDS}
 DEFAULTS = {f.id: f.default for f in FIELDS}
@@ -162,7 +165,7 @@ def compute(v, horizon_months):
         out["value"].append(value)
         out["loan"].append(loan)
         out["total"].append(liquid + retire + value - loan)
-        inc = v["take"] - (v["joblost"] if v["jobon"] and v["jobm"] <= m < v["jobm"] + v["jobdur"] else 0)
+        inc = v["take"] - (v["joblost"] if v["jobon"] and v["jobm"] <= m and (v["jobdur"] == 0 or m < v["jobm"] + v["jobdur"]) else 0)
         exp = v["live"] + ((pmt + upkeep(value) + (pmi if loan > BUILDUP * price_buy else 0)) if bought else v["rent"]) \
             + child_cost(m)
         out["take"].append(inc)
@@ -227,7 +230,7 @@ def events(v, model):
     out = [(v["wedm"], "wedding", "Wedding", -v["wed"])]
     out.append((v["buym"], "house", "House", -model.cash))
     if v["jobon"]:
-        out.append((v["jobm"], "job", "Job loss", -v["joblost"] * v["jobdur"]))
+        out.append((v["jobm"], "job", "Income change", -v["joblost"] * v["jobdur"]))
     for k, b in enumerate(model.births):
         out.append((b, "child", "Child" if v["kids"] == 1 else f"Child {k + 1}", -v["birth"]))
     return sorted(out, key=lambda e: e[0])

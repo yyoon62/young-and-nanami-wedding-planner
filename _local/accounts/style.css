@@ -647,6 +647,8 @@ details.advanced[open] > summary { margin-bottom: .5rem; }
 .scn-ph { font-size: .8em; }
 .scn-check { display: flex; align-items: center; gap: .45rem; font-size: .88rem; margin: .1rem 0 .3rem; }
 .scn-check input { width: auto; min-height: 0; margin: 0; }
+.scn-presets { margin: 0 0 .2rem; }
+.scn-presets a { font-size: .82rem; padding: .25rem .65rem; }
 .scn-note { margin: .3rem 0 0; font-size: .8rem; color: var(--text-muted); }
 .scn-hzs { display: inline-flex; gap: .25rem; }
 .scn-hz input { position: absolute; opacity: 0; width: 1px; height: 1px; }
