@@ -107,6 +107,20 @@ class IncomeChange(unittest.TestCase):
         self.assertIn(("job", "Income change"), kinds)
 
 
+class SplitReturns(unittest.TestCase):
+    def test_retirement_grows_at_its_own_rate_and_defaults_to_seven(self):
+        self.assertEqual(scenarios.DEFAULTS["retr"], 7)
+        v = {**scenarios.DEFAULTS, **scenarios.PLACEHOLDER_START, "kids": 0}
+        seven = scenarios.compute(v, 120).retire[120]
+        four = scenarios.compute({**v, "retr": 4}, 120).retire[120]
+        self.assertGreater(seven, four)
+        self.assertAlmostEqual(four, 300000 * (1 + 0.04 / 12) ** 120, delta=1)
+
+    def test_without_retr_the_page_rate_applies_to_both(self):
+        v = {k: x for k, x in {**scenarios.DEFAULTS, **scenarios.PLACEHOLDER_START}.items() if k != "retr"}
+        self.assertAlmostEqual(scenarios.compute(v, 120).retire[120], 300000 * (1 + 0.04 / 12) ** 120, delta=1)
+
+
 class Verdict(unittest.TestCase):
     def test_levels_follow_the_page(self):
         v = {**scenarios.DEFAULTS, **scenarios.PLACEHOLDER_START, "price": 750000}

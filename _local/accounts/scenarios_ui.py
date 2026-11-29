@@ -259,7 +259,7 @@ def _details(scope, years, inputs, currency, income_note, selected, selected_nam
         f'<p class="scn-note">{escape(income_note)} Living expenses leave out rent and the mortgage. 🧪 marks timing '
         'the page made up.</p></div>'
         f'<div class="scn-card"><h3>🏦 Mortgage &amp; home</h3>{sliders(("rate", "close", "tax", "ins", "maint", "util", "appr", "furn"))}</div>'
-        f'<div class="scn-card"><h3>📈 Savings</h3>{sliders(("ret",))}</div>'
+        f'<div class="scn-card"><h3>📈 Returns</h3>{sliders(("ret", "retr"))}</div>'
         f'<div class="scn-card"><h3>👶 Child costs</h3>{sliders(("birth", "childc", "childc3", "childc2", "childc4"))}</div>'
         f'<div class="scn-card"><h3>💼 What if: income changes</h3>{_presets(scope, inputs, years, selected)}'
         f'<label class="scn-check"><input type="checkbox" name="jobon" value="1" {job_on}> Income change is on</label>'

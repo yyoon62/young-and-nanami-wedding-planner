@@ -66,6 +66,10 @@ FIELDS = (
     Field("appr", "Home appreciation / yr", "📈", 0, 6, 0.5, 3, "pct", 0, 20),
     Field("ret", "Return on savings / yr", "📈", 0, 8, 0.5, 4, "pct", 0, 30,
           hint="One steady yearly rate for savings and retirement."),
+    # L33 extension: retirement & other grows at its own rate (the page uses `ret` for both; the golden cases do too
+    # because they carry no `retr`, see compute).
+    Field("retr", "Return on retirement / yr", "📈", 0, 10, 0.5, 7, "pct", 0, 30,
+          hint="Retirement & other: 401(k), IRA and similar. Matches the Projection tab's 7% default."),
     Field("furn", "Furnishing & early repairs", "🛋️", 0, 100000, 5000, 30000, "money", *_MONEY),
     Field("birth", "One-time cost per child", "👶", 0, 100000, 1000, 15000, "money", *_MONEY),
     Field("childc", "Child, ages 0 to 2 / month", "👶", 0, 6000, 100, 2800, "money", *_MONEY),
@@ -119,6 +123,7 @@ class Model:
 def compute(v, horizon_months):
     """The page's `compute(v)`; `v` holds every page id incl. `liquid` and `retire`. `horizon_months` is the page's HZ."""
     r = v["ret"] / 100 / 12
+    r_retire = v.get("retr", v["ret"]) / 100 / 12
     appr = (1 + v["appr"] / 100) ** (1 / 12)
     i = v["rate"] / 1200
     liquid, retire, value, loan, pmt, bought = v["liquid"], v["retire"], 0.0, 0.0, 0.0, False
@@ -179,7 +184,7 @@ def compute(v, horizon_months):
                     loan = 0
             if bought:
                 value *= appr
-            retire *= 1 + r
+            retire *= 1 + r_retire
     child_peak = max(child_cost(m) for m in range(horizon_months + 1))
     spend = v["live"] + housing_at_buy + child_peak
     return Model(**out, cash=cash, housing_at_buy=housing_at_buy, price_at_buy=price_at_buy, loan_at_buy=loan_at_buy,
