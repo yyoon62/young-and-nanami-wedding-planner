@@ -87,11 +87,11 @@ class Tabs(Fixture, unittest.TestCase):
         self.assertEqual(self.tabs(self.html(), "Currency"), "")
 
     def test_pending_is_a_toggle_link_and_every_state_is_in_the_query_string(self):
-        html = self.html()
+        html = self.html("month=2026-11&pending=0")           # pending items are shown unless switched off
         pending = self.tabs(html, "Pending")
         link = re.search(r'<a href="([^"]+)"[^>]*>⏳ Pending</a>', pending).group(1)
         self.assertEqual(query(link)["pending"], "1")
-        on = self.tabs(self.html("month=2026-11&pending=1"), "Pending")
+        on = self.tabs(self.html("month=2026-11"), "Pending")
         self.assertRegex(on, r'aria-current="page"[^>]*>⏳ Pending</a>')
         self.assertEqual(query(re.search(r'<a href="([^"]+)"', on).group(1))["pending"], "0")
         # Links keep every other filter, so a shared URL reproduces the page.
@@ -105,8 +105,8 @@ class Tabs(Fixture, unittest.TestCase):
         form = re.search(r'<form method="get" action="/transactions" class="tx-find" data-autofilter[^>]*>(.*?)</form>',
                          html, re.S).group(1)
         self.assertEqual(re.findall(r'<input type="hidden" name="(\w+)" value="([^"]*)"', form),
-                         [("period", "30d"), ("month", "2026-11"), ("view", "Young"), ("currency", "USD"),
-                          ("pending", "0"), ("cat", ""), ("review", "")])
+                         [("period", "30d"), ("month", "2026-11"), ("from", ""), ("to", ""), ("view", "Young"),
+                          ("currency", "USD"), ("pending", "1"), ("cat", ""), ("review", ""), ("min", "")])
         self.assertIn('<input type="search" name="q" value="shop"', form)
 
     def test_old_query_strings_still_work(self):

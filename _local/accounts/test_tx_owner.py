@@ -268,7 +268,7 @@ class OwnerUi(Owners):
             self.assertNotIn("overridden", tr)
             self.assertNotIn("tx-reset", tr)
         self.assertEqual(html.count(f'<form id="tx-act" method="post" action="{EDIT}" hidden>'), 1)   # one shared form
-        self.assertEqual(html[html.index('<tbody>'):].count('name="token"'), 0)       # no per-row token bundles
+        self.assertEqual(html[html.index('<tbody>'):html.index('</tbody>')].count('name="token"'), 0)       # no per-row token bundles
         self.assertEqual(html.count("pill-btn"), 2 * html.count('class="acct-row"'))   # two pills on every row
 
     def test_overridden_row_shows_the_mark_and_reset_but_not_a_badge_and_reset_clears_it(self):
@@ -311,7 +311,7 @@ class OwnerUi(Owners):
         query = result.location.split("?", 1)[1].split("#", 1)[0]
         html = self.html(query)
         self.assertIn("Moved to Nanami's view", html)
-        self.assertIn(f'<a href="/transactions?month=2026-12&amp;view=Household&amp;currency=&amp;q=&amp;pending=0&amp;cat=&amp;review=#tx-{row}">'
+        self.assertIn(f'<a href="/transactions?month=2026-12&amp;view=Household&amp;currency=&amp;q=&amp;pending=1&amp;cat=&amp;review=#tx-{row}">'
                       "Show in Household</a>", html)
         self.assertNotIn("Harbor Fuel", html[html.index("<tbody>"):])     # the row is no longer in Young's list
         # no note when the row is still in the view, when the view is Household, or for a malformed value

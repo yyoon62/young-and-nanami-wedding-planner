@@ -142,7 +142,7 @@ class Page(Fixture, unittest.TestCase):
         html = self.html("period=90d&view=Young&currency=USD")
         for href in re.findall(r'href="(/transactions\?[^"#]+)"', html):
             q = parse_qs(urlsplit(href.replace("&amp;", "&")).query, keep_blank_values=True)
-            if "period" in q:
+            if "period" in q or "from" in q:        # the month picker's own links name their range
                 continue
             self.assertIn("month", q, href)
         for nav in ("Whose transactions", "Pending"):
