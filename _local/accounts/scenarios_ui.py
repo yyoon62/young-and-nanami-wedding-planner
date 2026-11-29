@@ -63,7 +63,7 @@ def show(field, value, currency):
     if k == "money":
         return fmt_whole(Decimal(round(value)), currency)
     if k == "months":
-        return in_text(int(value)) if field.id != "gap" and field.id != "jobdur" else duration(int(value))
+        return in_text(int(value)) if field.id not in ("gap", "jobdur", "job2dur") else duration(int(value))
     if k == "count":
         return f"{int(value)} " + ("child" if value == 1 else "children")
     if k == "pct":
@@ -241,9 +241,10 @@ def _presets(scope, inputs, years, selected):
     part = lambda share: float(round(take * share / 500) * 500)
     options = (("💼 Job loss, 2 years", dict(jobon=1, joblost=part(.4), jobm=30, jobdur=24)),
                ("🏡 Stay-at-home parent", dict(jobon=1, joblost=part(.5), jobm=int(inputs["childm"]), jobdur=0)),
+               ("🏡 Stay-home 3 years, then back", dict(jobon=1, joblost=part(.5), jobm=int(inputs["childm"]), jobdur=36, job2on=0)),
                ("🔄 New job, lower pay", dict(jobon=1, joblost=part(.15), jobm=12, jobdur=0)),
                ("🔄 New job, higher pay", dict(jobon=1, joblost=-part(.15), jobm=12, jobdur=0)),
-               ("✖️ No income change", dict(jobon=0)))
+               ("✖️ No income change", dict(jobon=0, job2on=0)))
     links = "".join(f'<a href="{escape(url(scope, years=years, scenario=selected, inputs={**inputs, **changes}))}">{label}</a>'
                     for label, changes in options)
     return (f'<nav class="owner-tabs scn-presets" aria-label="Income change presets">{links}</nav>'
@@ -253,6 +254,7 @@ def _presets(scope, inputs, years, selected):
 def _details(scope, years, inputs, currency, income_note, selected, selected_name):
     sliders = lambda ids: "".join(_slider(scenarios.BY_ID[i], inputs[i], currency) for i in ids)
     job_on = "checked" if inputs["jobon"] else ""
+    job2_on = "checked" if inputs["job2on"] else ""
     return (
         '<details class="stack-fold scn-details"><summary>⚙️ Details</summary><div class="scn-grid">'
         f'<div class="scn-card"><h3>💵 Income &amp; spending</h3>{sliders(("take", "live", "rent"))}'
@@ -263,7 +265,9 @@ def _details(scope, years, inputs, currency, income_note, selected, selected_nam
         f'<div class="scn-card"><h3>👶 Child costs</h3>{sliders(("birth", "childc", "childc3", "childc2", "childc4"))}</div>'
         f'<div class="scn-card"><h3>💼 What if: income changes</h3>{_presets(scope, inputs, years, selected)}'
         f'<label class="scn-check"><input type="checkbox" name="jobon" value="1" {job_on}> Income change is on</label>'
-        f'{sliders(("joblost", "jobm", "jobdur"))}</div>'
+        f'{sliders(("joblost", "jobm", "jobdur"))}'
+        f'<label class="scn-check"><input type="checkbox" name="job2on" value="1" {job2_on}> Second income change is on</label>'
+        f'{sliders(("job2lost", "job2m", "job2dur"))}</div>'
         f'<div class="scn-card"><h3>🗂️ Saved scenarios</h3>{_manage(selected, selected_name)}</div>'
         '</div></details>')
 
@@ -292,9 +296,10 @@ def _events(v, model, currency):
         elif kind == "house":
             text = f"−{usd(cash)} cash (down payment + closing + furnishing)"
         elif kind == "job":
-            sign = "−" if v["joblost"] >= 0 else "+"
-            span = "from then on" if v["jobdur"] == 0 else f"for {duration(int(v['jobdur']))}"
-            text = f"{sign}{usd(v['joblost'])}/mo {span}"
+            key = "job2" if label.endswith("2") else "job"
+            sign = "−" if v[key + "lost"] >= 0 else "+"
+            span = "from then on" if v[key + "dur"] == 0 else f"for {duration(int(v[key + 'dur']))}"
+            text = f"{sign}{usd(v[key + 'lost'])}/mo {span}"
         else:
             text = f"−{usd(cash)} one-time, then {usd(v['childc'])}/mo for early years"
         out.append((month, kind, label, text))

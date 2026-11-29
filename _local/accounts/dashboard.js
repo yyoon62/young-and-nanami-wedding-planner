@@ -225,7 +225,7 @@
   const format = (label, v) => {
     switch (label.dataset.kind) {
       case "money": return money(v);
-      case "months": return label.dataset.id === "gap" || label.dataset.id === "jobdur" ? span(v) : inText(v);
+      case "months": return ["gap", "jobdur", "job2dur"].includes(label.dataset.id) ? span(v) : inText(v);
       case "count": return v + (v === 1 ? " child" : " children");
       case "pct": return v.toFixed(1) + "%";
       case "pct0": return v.toFixed(0) + "%";

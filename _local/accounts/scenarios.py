@@ -66,6 +66,10 @@ FIELDS = (
     Field("appr", "Home appreciation / yr", "📈", 0, 6, 0.5, 3, "pct", 0, 20),
     Field("ret", "Return on savings / yr", "📈", 0, 8, 0.5, 4, "pct", 0, 30,
           hint="One steady yearly rate for savings and retirement."),
+    Field("job2on", "Second income change", "💼", 0, 1, 1, 0, "toggle", 0, 1),
+    Field("job2lost", "Take-home lost / month (negative = a raise)", "💼", -30000, 30000, 500, -5000, "money", -1e9, 1e9),
+    Field("job2m", "Starts in", "💼", 0, INMAX, 1, 60, "months", 0, INMAX),
+    Field("job2dur", "Lasts (0 = for good)", "💼", 0, 120, 1, 0, "months", 0, 360),
     # L33 extension: retirement & other grows at its own rate (the page uses `ret` for both; the golden cases do too
     # because they carry no `retr`, see compute).
     Field("retr", "Return on retirement / yr", "📈", 0, 10, 0.5, 7, "pct", 0, 30,
@@ -120,6 +124,14 @@ class Model:
         self.__dict__.update(kw)
 
 
+def income_drop(v, prefix, m):
+    """Take-home lost in month m by one income change (`job` is the page's job loss; `job2` is the second change)."""
+    if not v.get(prefix + "on"):
+        return 0
+    start, length = v[prefix + "m"], v[prefix + "dur"]
+    return v[prefix + "lost"] if start <= m and (length == 0 or m < start + length) else 0
+
+
 def compute(v, horizon_months):
     """The page's `compute(v)`; `v` holds every page id incl. `liquid` and `retire`. `horizon_months` is the page's HZ."""
     r = v["ret"] / 100 / 12
@@ -170,7 +182,7 @@ def compute(v, horizon_months):
         out["value"].append(value)
         out["loan"].append(loan)
         out["total"].append(liquid + retire + value - loan)
-        inc = v["take"] - (v["joblost"] if v["jobon"] and v["jobm"] <= m and (v["jobdur"] == 0 or m < v["jobm"] + v["jobdur"]) else 0)
+        inc = v["take"] - income_drop(v, "job", m) - income_drop(v, "job2", m)
         exp = v["live"] + ((pmt + upkeep(value) + (pmi if loan > BUILDUP * price_buy else 0)) if bought else v["rent"]) \
             + child_cost(m)
         out["take"].append(inc)
@@ -236,6 +248,8 @@ def events(v, model):
     out.append((v["buym"], "house", "House", -model.cash))
     if v["jobon"]:
         out.append((v["jobm"], "job", "Income change", -v["joblost"] * v["jobdur"]))
+    if v.get("job2on"):
+        out.append((v["job2m"], "job", "Income change 2", -v["job2lost"] * v["job2dur"]))
     for k, b in enumerate(model.births):
         out.append((b, "child", "Child" if v["kids"] == 1 else f"Child {k + 1}", -v["birth"]))
     return sorted(out, key=lambda e: e[0])

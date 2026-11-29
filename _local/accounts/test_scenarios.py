@@ -121,6 +121,22 @@ class SplitReturns(unittest.TestCase):
         self.assertAlmostEqual(scenarios.compute(v, 120).retire[120], 300000 * (1 + 0.04 / 12) ** 120, delta=1)
 
 
+class SecondIncomeChange(unittest.TestCase):
+    def test_stay_home_then_a_new_job_at_another_pay(self):
+        v = {**scenarios.DEFAULTS, **scenarios.PLACEHOLDER_START, "price": 750000,
+             "jobon": 1, "joblost": 10000, "jobm": 12, "jobdur": 24,        # at home for two years
+             "job2on": 1, "job2lost": -3000, "job2m": 36, "job2dur": 0}     # then a better-paid job for good
+        take = scenarios.compute(v, 120).take
+        self.assertEqual((take[11], take[12], take[35], take[36], take[200]), (20000, 10000, 10000, 23000, 23000))
+
+    def test_overlapping_changes_add_up_and_off_is_inert(self):
+        v = {**scenarios.DEFAULTS, **scenarios.PLACEHOLDER_START, "jobon": 1, "joblost": 5000, "jobm": 10, "jobdur": 0,
+             "job2on": 1, "job2lost": 2000, "job2m": 20, "job2dur": 10}
+        take = scenarios.compute(v, 120).take
+        self.assertEqual((take[15], take[25], take[30]), (15000, 13000, 15000))
+        self.assertEqual(scenarios.compute({**v, "jobon": 0, "job2on": 0}, 120).take[25], 20000)
+
+
 class Verdict(unittest.TestCase):
     def test_levels_follow_the_page(self):
         v = {**scenarios.DEFAULTS, **scenarios.PLACEHOLDER_START, "price": 750000}
