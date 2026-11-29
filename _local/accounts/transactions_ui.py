@@ -39,7 +39,7 @@ EDIT = TRANSACTIONS + "/edit"
 SYNC = TRANSACTIONS + "/sync"
 _FILTERS = ("period", "month", "from", "to", "view", "currency", "q", "pending", "cat", "review", "min")
 MAX_RANGE_MONTHS = 60
-MIN_AMOUNTS = ("", "500", "1000")        # "larger than" list filters; the list only, never the totals
+MIN_AMOUNTS = ("", "500", "1000", "5000", "10000")        # "larger than" list filters; the list only, never the totals
 
 
 def month_index(month):

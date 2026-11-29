@@ -104,8 +104,9 @@ def month_picker(f, loc, action, hidden, today):
 
 
 def min_tabs(f, loc):
-    """List-only filter: transactions larger than $500 / $1,000 (money in or out). Click again to clear."""
+    """List-only filter: transactions larger than $500 / $1,000 / $5,000 / $10,000 (money in or out). Click again to clear."""
     tabs = "".join(_tab(label, loc(dict(f, min="" if f["min"] == value else value)), f["min"] == value,
                         f"Only transactions larger than {label[5:]}" if f["min"] != value else "Show all amounts")
-                   for value, label in (("500", "&gt; $500"), ("1000", "&gt; $1,000")))
+                   for value, label in (("500", "&gt; $500"), ("1000", "&gt; $1,000"),
+                                  ("5000", "&gt; $5,000"), ("10000", "&gt; $10,000")))
     return f'<nav class="owner-tabs tx-tabs" aria-label="Amount">{tabs}</nav>'

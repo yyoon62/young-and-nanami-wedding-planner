@@ -64,6 +64,10 @@ class Picker(Fixture, unittest.TestCase):
         spend = lambda h: re.search(r"Spending <strong>([^<]*)", h).group(1)
         self.assertEqual(spend(every), spend(over1000))                  # totals never change
         self.assertRegex(over500, r'aria-current="page"[^>]*>&gt; \$500</a>')
+        over5000 = self.html("view=Household&from=2026-10&to=2026-12&min=5000")
+        self.assertNotIn("Dec Huge", over5000)                           # $1,500 is under both new thresholds
+        self.assertRegex(over5000, r'aria-current="page"[^>]*>&gt; \$5,000</a>')
+        self.assertIn("&gt; $10,000", self.html("view=Household&from=2026-10&to=2026-12&min=10000"))
         with self.assertRaises(RouteProblem):
             self.html("view=Household&min=750")
 
