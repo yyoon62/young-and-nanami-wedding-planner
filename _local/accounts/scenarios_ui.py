@@ -192,10 +192,10 @@ def _pills(scope, saved_list, selected, years):
     return f'<nav class="owner-tabs scn-pills" aria-label="Saved scenarios">{links}</nav>'
 
 
-def _hidden_copies(token, scope, years, selected, inputs):
+def _hidden_copies(token, scope, currency, years, selected, inputs):
     out = [f'<input type="hidden" name="token" value="{escape(token)}">',
            f'<input type="hidden" name="view" value="{escape(str(scope))}">',
-           f'<input type="hidden" name="currency" value="{escape(scope.currency or "")}">',
+           f'<input type="hidden" name="currency" value="{escape(currency)}">',
            f'<input type="hidden" name="years" value="{years}">',
            f'<input type="hidden" name="scenario" value="{selected or ""}">']
     out += [f'<input type="hidden" name="{k}" value="{num(inputs[k])}" data-copy="{k}">' for k in scenarios.DEFAULTS]
@@ -367,7 +367,7 @@ def build(db, scope, currency, params, *, token, section_for, places, today, sug
           '<button class="secondary scn-update">↻ Update</button>'
           f'<div id="scn-out" aria-live="polite">{out}</div>'
           f'{info()}{_details(inputs, currency, income_note, selected, selected_name)}</form>'
-        + f'<form method="post" action="{PATH}" id="{FORM_ID}">{_hidden_copies(token, scope, years, selected, inputs)}</form>'
+        + f'<form method="post" action="{PATH}" id="{FORM_ID}">{_hidden_copies(token, scope, currency, years, selected, inputs)}</form>'
         '</section>')
 
 
