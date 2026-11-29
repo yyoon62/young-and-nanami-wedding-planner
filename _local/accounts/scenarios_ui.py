@@ -202,26 +202,24 @@ def _hidden_copies(token, scope, currency, years, selected, inputs):
     return "".join(out)
 
 
-def _save_controls(selected_name, selected, unsaved):
-    """Associated with #scn-save by the `form` attribute, so they work inside or outside the slider form."""
+def _save_controls(selected_name, selected):
+    """Save as new (the only way to save) and, for a selected scenario, Delete. Associated with #scn-save by the
+    `form` attribute, so they work inside or outside the slider form."""
     f = f'form="{FORM_ID}"'
-    save = (f'<button {f} name="action" value="save" class="secondary">💾 Save “{escape(selected_name)}”</button>'
-            if selected else "")
-    mark = (f' <span class="scn-unsaved" role="status"{"" if unsaved else " hidden"}>● unsaved changes</span>'
-            if selected else "")
+    delete = (f'<button {f} name="action" value="delete" class="scn-delete" '
+              f'title="Delete this saved scenario">🗑️ Delete “{escape(selected_name)}”</button>' if selected else "")
     return (f'<div class="scn-savebar"><input {f} type="text" name="name" maxlength="{scenarios_store.NAME_MAX}" '
             f'placeholder="Name this plan…" aria-label="Name for a new saved scenario" autocomplete="off">'
-            f'<button {f} name="action" value="save_as" class="secondary">💾 Save as new</button>{save}{mark}</div>')
+            f'<button {f} name="action" value="save_as" class="scn-save">💾 Save as new</button>{delete}</div>')
 
 
 def _manage(selected, selected_name):
     if not selected:
-        return '<p class="scn-note">Select a saved scenario above to rename or delete it.</p>'
+        return '<p class="scn-note">Select a saved scenario above to rename it. Delete is next to “Save as new”.</p>'
     f = f'form="{FORM_ID}"'
     return (f'<div class="scn-manage"><input {f} type="text" name="new_name" maxlength="{scenarios_store.NAME_MAX}" '
             f'value="{escape(selected_name)}" aria-label="New name for this scenario" autocomplete="off">'
-            f'<button {f} name="action" value="rename" class="secondary">✏️ Rename</button>'
-            f'<button {f} name="action" value="delete" class="secondary">🗑️ Delete</button></div>')
+            f'<button {f} name="action" value="rename" class="secondary">✏️ Rename</button></div>')
 
 
 def _details(inputs, currency, income_note, selected, selected_name):
@@ -234,7 +232,7 @@ def _details(inputs, currency, income_note, selected, selected_name):
         'the page made up.</p></div>'
         f'<div class="scn-card"><h3>🏦 Mortgage &amp; home</h3>{sliders(("rate", "close", "tax", "ins", "maint", "util", "appr", "furn"))}</div>'
         f'<div class="scn-card"><h3>📈 Savings</h3>{sliders(("ret",))}</div>'
-        f'<div class="scn-card"><h3>👶 Child costs</h3>{sliders(("birth", "childc", "childc3", "childc2", "childc4", "gap"))}</div>'
+        f'<div class="scn-card"><h3>👶 Child costs</h3>{sliders(("birth", "childc", "childc3", "childc2", "childc4"))}</div>'
         f'<div class="scn-card"><h3>💼 What if</h3><label class="scn-check"><input type="checkbox" name="jobon" value="1" '
         f'{job_on}> Spouse loses a job</label>{sliders(("joblost", "jobm", "jobdur"))}</div>'
         f'<div class="scn-card"><h3>🗂️ Saved scenarios</h3>{_manage(selected, selected_name)}</div>'
@@ -290,7 +288,7 @@ def _table(model, debt, years, events, currency):
             f'<th scope="col">Events</th></tr></thead><tbody>{rows}</tbody></table></div>')
 
 
-def results(v, begin, years, currency, *, error=None, unsaved_for=None):
+def results(v, begin, years, currency, *, error=None):
     """The part that changes with the sliders: verdict, tiles, chart, table. Returns the HTML."""
     usd = lambda x: fmt_whole(Decimal(round(x)), currency)
     model = scenarios.compute({**v, "liquid": begin["liquid"], "retire": begin["retire"]}, years * 12)
@@ -298,9 +296,13 @@ def results(v, begin, years, currency, *, error=None, unsaved_for=None):
     net_now = begin["liquid"] + begin["retire"] - begin["debt"]
     net_end = model.total[years * 12] - begin["debt"]
     events = _events(v, model, currency)
+    horizon = "".join(
+        f'<label class="scn-hz"><input type="radio" name="years" form="scn-form" value="{y}"' + (" checked" if y == years else "")
+        + f'><span>{y}y</span></label>' for y in scenarios.HORIZONS)
     chart = scenario_chart.render(
         dict(liquid=model.liquid, retire=model.retire, equity=model.equity, total=model.total, debt=begin["debt"]),
-        years, events, (model.low_month, model.low_after), currency)
+        years, events, (model.low_month, model.low_after), currency,
+        legend_extra=f'<span class="scn-hzs" role="radiogroup" aria-label="Horizon">{horizon}</span>')
     seed = begin["seed"]
     if seed.count:
         asof = f'📅 Balances as of <time>{seed.newest}</time>'
@@ -341,31 +343,25 @@ def build(db, scope, currency, params, *, token, section_for, places, today, sug
     inputs, saved = resolve(db, params, view, currency, base, selected_id)
     selected = selected_id if saved else None
     selected_name = saved[0] if saved else ""
-    unsaved = bool(saved) and not same(inputs, saved[1])
     listing = scenarios_store.list_all(db, view, currency)
     error = params.get("scn_error")
     out = results(inputs, begin, years, currency, error=error)
-    saved_attr = (f" data-saved='{escape(json.dumps({k: saved[1][k] for k in scenarios.DEFAULTS if k not in scenarios_store.NEVER_STORED}), quote=True)}'"
-                  if saved else "")
-    horizon = "".join(
-        f'<label class="scn-hz"><input type="radio" name="years" form="scn-form" value="{y}"' + (" checked" if y == years else "")
-        + f'><span>{y}y</span></label>' for y in scenarios.HORIZONS)
     hidden_form = "".join(f'<input type="hidden" name="{k}" value="{escape(v)}">' for k, v in
                           (("view", view), ("chart", "scenarios"), ("f", "1"), ("scenario", str(selected or "")))
                           + ((("currency", scope.currency),) if scope.currency else ()))
     front = ('<div class="scn-grid scn-front">'
              + _group("💍 Wedding", ("wed", "wedm"), inputs, currency)
              + _group("🏠 House", ("price", "buym", "down"), inputs, currency)
-             + _group("👶 Children", ("kids", "childm"), inputs, currency) + '</div>')
+             + _group("👶 Children", ("kids", "childm", "gap"), inputs, currency) + '</div>')
     return (
-        f'<section class="history nw-proj scn" id="scn" data-symbol="{escape(SYMBOLS.get(currency, currency + " "))}"{saved_attr} '
+        f'<section class="history nw-proj scn" id="scn" data-symbol="{escape(SYMBOLS.get(currency, currency + " "))}" '
         'aria-labelledby="scn-heading">'
         '<h2 id="scn-heading" class="sr">Scenarios: wedding, house and children</h2>'
-        '<div class="scn-top">' + _pills(scope, listing, selected, years) + _save_controls(selected_name, selected, unsaved)
-        + f'<span class="scn-hzs" role="radiogroup" aria-label="Horizon">{horizon}</span></div>'
-        + f'<form method="get" action="/" class="scn-form" id="scn-form">{hidden_form}{front}'
-          '<button class="secondary scn-update">↻ Update</button>'
+        '<div class="scn-top">' + _pills(scope, listing, selected, years) + _save_controls(selected_name, selected) + '</div>'
+        + f'<form method="get" action="/" class="scn-form" id="scn-form">{hidden_form}'
           f'<div id="scn-out" aria-live="polite">{out}</div>'
+          f'<details class="stack-fold scn-events-fold" open><summary>🎛️ Wedding, house and children</summary>{front}</details>'
+          '<button class="secondary scn-update">↻ Update</button>'
           f'{info()}{_details(inputs, currency, income_note, selected, selected_name)}</form>'
         + f'<form method="post" action="{PATH}" id="{FORM_ID}">{_hidden_copies(token, scope, currency, years, selected, inputs)}</form>'
         '</section>')
@@ -402,9 +398,6 @@ def post(db_path, data, people):
             if action == "save_as":
                 new = scenarios_store.create(db, view, currency, data.get("name", ""), inputs)
                 return 303, "", url(scope, years=years, scenario=new)
-            if action == "save" and selected:
-                scenarios_store.overwrite(db, selected, view, currency, inputs)
-                return 303, "", url(scope, years=years, scenario=selected)
             if action == "rename" and selected:
                 scenarios_store.rename(db, selected, view, currency, data.get("new_name", ""))
                 return 303, "", url(scope, years=years, scenario=selected, inputs=inputs)

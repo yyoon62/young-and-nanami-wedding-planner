@@ -24,7 +24,7 @@ class BrowserScenarios(unittest.TestCase):
             self.tab(page, "Scenarios").click()
             expect(self.tab(page, "Scenarios")).to_have_attribute("aria-current", "page")
             self.assertRegex(page.url, r"chart=scenarios")
-            for name in ("wed", "wedm", "price", "buym", "down", "kids", "childm"):
+            for name in ("wed", "wedm", "price", "buym", "down", "kids", "childm", "gap"):
                 expect(page.locator(f"#scn-form [name={name}]")).to_be_visible()
             expect(page.locator(".scn-verdict")).to_be_visible()
             expect(page.locator(".stack-tiles .stack-tile")).to_have_count(3)
@@ -32,7 +32,11 @@ class BrowserScenarios(unittest.TestCase):
             self.fold(page, "Details")
             expect(page.locator("#scn-form [name=rate]")).to_be_visible()
             plot = page.locator("svg.stack-plot").bounding_box()
-            self.assertLess(plot["y"] + plot["height"], 1500)                          # the chart is a short scroll away
+            self.assertLess(plot["y"] + plot["height"], 900)                           # the whole chart is on the first screen
+            expect(page.locator(".scn-legendrow .scn-hz").first).to_be_visible()      # horizon pills beside the legend
+            expect(page.locator(".scn-evline")).to_have_count(4)
+            page.locator(".scn-events-fold > summary").click()                         # the sliders fold away
+            expect(page.locator("#scn-form [name=wed]")).not_to_be_visible()
 
     def test_slider_updates_tiles_verdict_and_chart_without_reload(self):
         with self.page() as page:
@@ -102,20 +106,17 @@ class BrowserScenarios(unittest.TestCase):
             expect(page.locator(".scn-pills a[aria-current=page]")).to_have_text("Plan A")
             self.assertRegex(page.url, r"scenario=\d+")
             expect(page.locator("#scn-form [data-id=wed] output")).to_have_text("$125,000")
-            expect(page.locator(".scn-unsaved")).to_be_hidden()
             self.slide(page, "wed", 100000)
-            expect(page.locator(".scn-unsaved")).to_be_visible()                      # differs from the saved inputs
             self.fold(page, "Details")
             page.locator("input[name=new_name]").fill("Plan B")
             page.get_by_role("button", name="Rename").click()
             expect(page.locator(".scn-pills a[aria-current=page]")).to_have_text("Plan B")
-            expect(page.locator("#scn-form [data-id=wed] output")).to_have_text("$100,000")   # unsaved edit survived
+            expect(page.locator("#scn-form [data-id=wed] output")).to_have_text("$100,000")   # the slider edit survived the rename
             page.locator(".scn-pills a", has_text="Defaults").click()
             expect(page.locator("#scn-form [data-id=wed] output")).to_have_text("$80,000")
             page.locator(".scn-pills a", has_text="Plan B").click()
             expect(page.locator("#scn-form [data-id=wed] output")).to_have_text("$125,000")  # saved inputs, exactly
-            self.fold(page, "Details")
-            page.get_by_role("button", name="Delete").click()
+            page.get_by_role("button", name="Delete “Plan B”").click()               # right next to Save as new
             expect(page.locator(".scn-pills a", has_text="Plan B")).to_have_count(0)
 
     def test_phone_no_horizontal_scroll_and_sliders_usable(self):

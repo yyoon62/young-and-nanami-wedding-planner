@@ -76,13 +76,6 @@ def create(db, view, currency, name, inputs):
         raise Refused(f"There is already a scenario called “{name}”.", "dup") from None
 
 
-def overwrite(db, scenario_id, view, currency, inputs):
-    cur = db.execute("UPDATE scenarios SET inputs=?, updated_at=? WHERE id=? AND view=? AND currency=?",
-                     (_encode(inputs), _now(), scenario_id, view, currency))
-    if not cur.rowcount:
-        raise Refused("That scenario no longer exists.", "gone")
-
-
 def rename(db, scenario_id, view, currency, name):
     name = clean_name(name)
     try:

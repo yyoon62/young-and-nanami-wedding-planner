@@ -118,6 +118,20 @@ class Page(Base):
         self.assertIn(f"${round(model.cash):,} cash to buy", body)
 
 
+class Layout(Base):
+    def test_second_child_is_a_front_control_and_sliders_sit_below_the_chart(self):
+        _, _, body = self.get("chart=scenarios")
+        children = body[body.index("<h3>👶 Children</h3>"):]
+        self.assertIn('name="gap"', children[:children.index("</div></div>")])
+        self.assertLess(body.index('id="scn-out"'), body.index("🎛️ Wedding, house and children"))
+        self.assertIn('class="stack-fold scn-events-fold" open', body)          # collapsible, open by default
+
+    def test_horizon_pills_sit_in_the_legend_row_and_events_get_dotted_lines(self):
+        _, _, frag = self.get("chart=scenarios&fragment=1")
+        self.assertRegex(frag, r'<div class="scn-legendrow"><ul class="stack-legend".*</ul><span class="scn-hzs"')
+        self.assertEqual(frag.count('class="scn-evline"'), 4)               # wedding, house, two births
+
+
 class Fragment(Base):
     def test_fragment_is_only_the_result_area_and_allows_same_origin_fetch(self):
         status, headers, body = self.get("chart=scenarios&fragment=1&f=1&wed=100000")
@@ -162,15 +176,17 @@ class Saving(Base):
         _, _, body = self.get(f"chart=scenarios&scenario={sid}")
         self.assertRegex(body, r'name="wed" min="[\d.]+" max="[\d.]+" step="[\d.]+" value="95000"')
         self.assertIn('aria-current="page">Plan B</a>', body)
-        self.assertIn(" hidden>● unsaved changes", body)
+        self.assertIn("Delete “Plan B”", body)
 
-    def test_unsaved_mark_when_sliders_differ_and_save_overwrites(self):
+    def test_save_as_new_is_the_only_save_and_delete_shows_only_for_a_selected_scenario(self):
+        _, _, none = self.get("chart=scenarios")
+        self.assertNotIn("🗑️ Delete", none)
+        self.assertNotIn("unsaved", none)
         fetch(self.srv, "/scenarios", self.form(action="save_as", name="Plan B"))
         sid = self.rows("SELECT id FROM scenarios WHERE name='Plan B'")[0][0]
-        _, _, body = self.get(f"chart=scenarios&scenario={sid}&f=1&" + urlencode({k: v for k, v in self.form(wed="120000").items() if k in scenarios.BY_ID}))
-        self.assertIn('role="status">● unsaved changes', body)
-        fetch(self.srv, "/scenarios", self.form(action="save", scenario=str(sid), wed="120000"))
-        self.assertEqual(json.loads(self.rows(f"SELECT inputs FROM scenarios WHERE id={sid}")[0][0])["wed"], 120000)
+        status, _, _ = fetch(self.srv, "/scenarios", self.form(action="save", scenario=str(sid), wed="120000"))
+        self.assertEqual(status, 422)                                     # no overwrite action any more
+        self.assertEqual(json.loads(self.rows(f"SELECT inputs FROM scenarios WHERE id={sid}")[0][0])["wed"], 80000)
 
     def test_names_are_unique_per_view_and_currency_and_errors_travel_as_codes(self):
         fetch(self.srv, "/scenarios", self.form(action="save_as", name="Plan B"))

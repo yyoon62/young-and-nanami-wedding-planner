@@ -216,9 +216,6 @@
   if (!root || !form || !out || !save) return;
   root.classList.add("scn-js");
   const symbol = root.dataset.symbol || "$";
-  let saved = null;
-  try { saved = root.dataset.saved ? JSON.parse(root.dataset.saved) : null; } catch (e) { saved = null; }
-  const mark = document.querySelector(".scn-unsaved");
   const money = v => (v < 0 ? "-" : "") + symbol + Math.round(Math.abs(v)).toLocaleString("en-US");
   const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
   const inText = m => m === 0 ? "now" : m % 12 === 0 ? "in " + plural(m / 12, "year") : m < 12 ? "in " + plural(m, "month")
@@ -239,16 +236,6 @@
   const copy = (name, value) => {
     const hidden = save.querySelector('input[data-copy="' + name + '"]') || save.querySelector('input[name="' + name + '"]');
     if (hidden) hidden.value = value;
-  };
-  const differs = () => {
-    if (!saved || !mark) return;
-    const changed = Object.keys(saved).some(k => {
-      const el = form.elements[k];
-      if (!el) return false;
-      const v = el.type === "checkbox" ? (el.checked ? 1 : 0) : parseFloat(el.value);
-      return Math.abs(v - saved[k]) > 1e-6;
-    });
-    mark.hidden = !changed;
   };
   let timer = 0, controller = null;
   const refresh = () => {
@@ -278,10 +265,8 @@
       if (output) output.textContent = format(label, parseFloat(el.value));
     }
     copy(el.name, el.type === "checkbox" ? (el.checked ? "1" : "0") : el.value);
-    differs();
     clearTimeout(timer);
     timer = setTimeout(refresh, 150);
   });
   form.addEventListener("submit", e => { if (root.classList.contains("scn-js")) { e.preventDefault(); clearTimeout(timer); refresh(); } });
-  differs();
 })();

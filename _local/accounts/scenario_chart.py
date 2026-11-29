@@ -28,7 +28,7 @@ def _when(m):
     return "Today" if m == 0 else f"Year {m / 12:g} · month {m}"
 
 
-def render(series, horizon_years, events, low, currency, *, unit_label="Today’s dollars"):
+def render(series, horizon_years, events, low, currency, *, unit_label="Today’s dollars", legend_extra=""):
     """`series`: dict of per-month lists (index = month from today, length >= months+1): liquid, retire, equity, total
     (the model's, before debt) and `debt` (a positive number, held flat). `events`: [(month, kind, label, text)].
     `low`: (month, cash). Returns the chart HTML."""
@@ -122,6 +122,8 @@ def render(series, horizon_years, events, low, currency, *, unit_label="Today’
         marks.append(f'<text class="scn-event" x="{pct:.2f}%" dx="{nudge * 20}" y="18" text-anchor="{anchor}">'
                      f'{EVENT_ICON[kind]}<title>{escape(f"{label}, {_when(month)}: {text}")}</title></text>')
 
+    lines = "".join(f'<path class="scn-evline" vector-effect="non-scaling-stroke" d="M{1000 * month / months:.1f} 0V1000"/>'
+                    for month, *_ in events if month <= months)
     # the lowest-cash point (what the verdict rests on) as a labelled dot, pixel-placed over the plot
     over = ""
     low_month, low_cash = low
@@ -166,13 +168,13 @@ def render(series, horizon_years, events, low, currency, *, unit_label="Today’
                "The year-by-year table below lists every value.")
     return (
         f'<div class="stack-chart scn-chart" data-chart="{payload}">'
-        f'<ul class="stack-legend" aria-label="Chart key">{legend}</ul>'
+        f'<div class="scn-legendrow"><ul class="stack-legend" aria-label="Chart key">{legend}</ul>{legend_extra}</div>'
         '<div class="stack-body">'
         f'<svg class="stack-yaxis" width="100%" height="{PLOT_PX}" aria-hidden="true">{ylabels}</svg>'
         '<div class="stack-plotcol">'
         '<svg class="stack-plot" viewBox="0 0 1000 1000" preserveAspectRatio="none" role="img" tabindex="0" '
         f'aria-labelledby="stack-title stack-desc"><title id="stack-title">Projected net worth, {escape(unit_label)}</title>'
-        f'<desc id="stack-desc">{escape(summary)}</desc>{grid}{"".join(parts)}'
+        f'<desc id="stack-desc">{escape(summary)}</desc>{grid}{"".join(parts)}{lines}'
         f'<polyline class="stack-net" vector-effect="non-scaling-stroke" points="{net}"/>'
         '<path class="stack-cross" vector-effect="non-scaling-stroke" d="" hidden/></svg>'
         f'{over}'
