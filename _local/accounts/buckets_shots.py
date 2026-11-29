@@ -46,7 +46,7 @@ def household(path):
              account=str(ids["cedar-sav"]))
 
 
-SHOTS = {"tab": "/?chart=buckets&open=1#bkt-1", "new": "/?chart=buckets&new=car#bkt-new"}
+SHOTS = {"tab": "/buckets?open=1#bkt-1", "new": "/buckets?new=car#bkt-new"}
 
 
 def main(out):
@@ -63,7 +63,10 @@ def main(out):
                 for name, target in SHOTS.items():
                     page.goto(origin + target)
                     metrics = page.evaluate("[document.documentElement.scrollHeight, document.documentElement.scrollWidth]")
-                    page.evaluate("document.getElementById(%r).scrollIntoView()" % ("bkt-new" if name == "new" else "net-worth"))
+                    if name == "new":
+                        page.evaluate("document.getElementById('bkt-new').scrollIntoView()")
+                    else:
+                        page.evaluate("window.scrollTo(0, 0)")
                     page.screenshot(path=str(out / f"buckets-{name}-{label}.png"), full_page=False)
                     print(f"{name:6} {label:8} scrollHeight={metrics[0]} scrollWidth={metrics[1]}")
         chrome.close()

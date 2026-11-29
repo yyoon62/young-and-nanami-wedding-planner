@@ -148,7 +148,7 @@ class Chart(Base):
 class Routes(Base):
     """L29-4: no Projections tab; GET /projections is a validated permanent redirect."""
 
-    NAV = ["Accounts", "Transactions"]  # Statements / Federal preview removed from the nav
+    NAV = ["Accounts", "Transactions", "Buckets"]  # Statements / Federal preview removed from the nav
 
     def nav(self, html):
         nav = re.search(r'<nav class="sitenav"[^>]*>(.*?)</nav>', html, re.S)[1]
@@ -208,7 +208,7 @@ class Panel(Base):
         _, _, html = self.get("/?view=Nanami&currency=EUR&chart=projection")
         nav = lambda label: re.findall(r'<a href="([^"]*)"( aria-current="page")?>([^<]*)</a>',
                                        re.search(rf'aria-label="{label}">(.*?)</nav>', html, re.S)[1])
-        self.assertEqual([(t[2], bool(t[1])) for t in nav("Net worth chart")], [("History", False), ("Projection", True), ("Scenarios", False), ("Buckets", False)])
+        self.assertEqual([(t[2], bool(t[1])) for t in nav("Net worth chart")], [("History", False), ("Projection", True), ("Scenarios", False)])
         self.assertEqual(nav("Net worth chart")[0][0], "/?view=Nanami&amp;currency=EUR")
         self.assertEqual([(t[2], bool(t[1])) for t in nav("Currency")], [("USD", False), ("EUR", True)])  # no "All" here
         self.assertIn('name="currency" value="EUR"', html)
@@ -368,7 +368,7 @@ class Scoping(Base):
         status, _, html = self.get("/")
         self.assertEqual(status, 200)
         tabs = self.links(html, "Net worth chart")
-        self.assertEqual([(t[2], bool(t[1])) for t in tabs], [("History", True), ("Projection", False), ("Scenarios", False), ("Buckets", False)])
+        self.assertEqual([(t[2], bool(t[1])) for t in tabs], [("History", True), ("Projection", False), ("Scenarios", False)])
         with closing(sqlite3.connect(self.path)) as db:
             db.row_factory = sqlite3.Row
             points = db.execute("""SELECT h.*, a.asof AS current_asof FROM balance_history h JOIN accounts a

@@ -37,19 +37,22 @@ class HostedBuckets(unittest.TestCase):
             return db.execute("SELECT COUNT(*) FROM bucket_moves").fetchone()[0]
 
     def page(self):
-        status, headers, body = request(self.server, "/?chart=buckets", jar=self.jar)
+        status, headers, body = request(self.server, "/buckets", jar=self.jar)
         return status, headers, body.decode()
 
     def test_signed_out_is_refused(self):
-        self.assertEqual(request(self.server, "/?chart=buckets")[0], 401)
+        self.assertEqual(request(self.server, "/buckets")[0], 401)
         self.assertEqual(request(self.server, "/buckets", dict(action="add", bucket="1", amount="5", view="Household",
                                                                currency="USD"), origin=ORIGIN)[0], 401)
 
-    def test_page_shows_the_seeded_bucket_without_fetch(self):
+    def test_page_shows_the_seeded_bucket_with_no_scripts(self):
         status, headers, html = self.page()
         self.assertEqual(status, 200)
         self.assertIn("Fictional TV", html)
-        self.assertIn("connect-src 'none'", headers["Content-Security-Policy"])
+        csp = headers["Content-Security-Policy"]
+        self.assertIn("default-src 'none'", csp)          # no scripts and no fetch on this page at all
+        self.assertNotIn("script-src", csp)
+        self.assertNotIn("<script", html)
 
     def test_writes_need_session_exact_origin_and_csrf(self):
         _, _, html = self.page()

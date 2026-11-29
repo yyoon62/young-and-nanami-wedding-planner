@@ -25,7 +25,7 @@ class Base(unittest.TestCase):
         self.srv = self.enterContext(running(self.path))
 
     def get(self, query=""):
-        return fetch(self.srv, "/?chart=buckets" + ("&" + query if query else ""))[2]
+        return fetch(self.srv, "/buckets" + ("?" + query if query else ""))[2]
 
     def post(self, **data):
         return fetch(self.srv, buckets_ui.PATH, {"view": "Household", "currency": "USD", **data})
@@ -50,9 +50,12 @@ class Base(unittest.TestCase):
 
 
 class Page(Base):
-    def test_fourth_tab_plain_link_and_empty_state_opens_new_form(self):
+    def test_own_page_in_the_top_nav_and_empty_state_opens_new_form(self):
         body = self.get()
-        self.assertRegex(body, r'<a href="/\?chart=buckets" aria-current="page">Buckets</a>')
+        self.assertIn('<a href="/transactions">Transactions</a><a href="/buckets" aria-current="page">Buckets</a>', body)
+        self.assertIn("<h1>Buckets</h1>", body)
+        self.assertNotIn('id="net-worth"', body)             # no accounts table or net-worth tabs on this page
+        self.assertNotIn("Edit</a>", body)
         self.assertIn("No buckets yet", body)
         self.assertIn('<details class="stack-fold bkt-new" id="bkt-new" open>', body)
         for word in ("🏠 House", "💍 Wedding", "🎓 College fund", "📺 New TV"):
@@ -65,11 +68,27 @@ class Page(Base):
         self.assertIn('name="name" maxlength="40" value="College fund"', body)
         self.assertIn('value="🎓" checked', body)
 
-    def test_other_tabs_still_render_and_link_to_buckets(self):
+    def test_accounts_tabs_no_longer_include_buckets_but_the_nav_does(self):
         for chart in ("history", "projection", "scenarios"):
             status, _, body = fetch(self.srv, f"/?chart={chart}")
             self.assertEqual(status, 200, chart)
-            self.assertIn(">Buckets</a>", body)
+            self.assertIn('<a href="/buckets">Buckets</a>', body)
+            self.assertNotIn("chart=buckets", body)
+
+    def test_old_tab_links_redirect_keeping_view_currency_and_drawer(self):
+        status, headers, _ = fetch(self.srv, "/?chart=buckets&view=Young&currency=USD&open=3&x=1")
+        self.assertEqual((status, headers["Location"]), (303, "/buckets?view=Young&currency=USD&open=3"))
+        self.assertEqual(fetch(self.srv, "/?chart=buckets")[1]["Location"], "/buckets")
+
+    def test_owner_and_currency_pills_and_bad_scope(self):
+        body = fetch(self.srv, "/buckets?view=Nanami")[2]
+        self.assertIn('<a href="/buckets?view=Nanami" aria-current="page">Nanami</a>', body)
+        self.assertIn('<a href="/buckets?view=Nanami&amp;currency=EUR">EUR</a>', body)
+        self.assertIn("<small>💵 Free cash</small><strong>$22,600</strong>", body)   # her view: the two joint savings
+        eur = fetch(self.srv, "/buckets?view=Nanami&currency=EUR")[2]
+        self.assertIn("<small>💵 Free cash</small><strong>€9,000</strong>", eur)
+        for bad in ("view=Bob", "currency=usd", "view=Young&currency=EUR"):
+            self.assertEqual(fetch(self.srv, "/buckets?" + bad)[0], 400, bad)
 
     def test_free_cash_tile_counts_liquid_minus_claims(self):
         body = self.get()
@@ -93,7 +112,7 @@ class Page(Base):
         self.create(name="Young laptop", emoji="💻", owner="Young", account=str(self.ids["young-chk"]), target="2000")
         self.create(name="Nanami trip", emoji="✈️", owner="Nanami", target="3000")
         self.create(name="Joint TV", emoji="📺", owner="Joint", target="1500")
-        young = fetch(self.srv, "/?chart=buckets&view=Young")[2]
+        young = fetch(self.srv, "/buckets?view=Young")[2]
         self.assertIn("Young laptop", young)
         self.assertIn("Joint TV", young)
         self.assertNotIn("Nanami trip", young)
@@ -111,7 +130,7 @@ class Actions(Base):
     def test_create_redirects_with_the_new_drawer_open(self):
         location = self.create(start="1250.50")
         bid, = self.bucket_ids()
-        self.assertEqual(location, f"/?chart=buckets&open={bid}#bkt-{bid}")
+        self.assertEqual(location, f"/buckets?open={bid}#bkt-{bid}")
         self.assertEqual(self.rows("SELECT amount, kind FROM bucket_moves"), [("1250.50", "add")])
         body = self.get(f"open={bid}")
         self.assertIn('<details class="bkt-drawer" open>', body)

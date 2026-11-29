@@ -1,4 +1,4 @@
-"""Accounts net worth block: History | Projection | Scenarios | Buckets sub-tabs, currency chips, and the scope carried through links/forms.
+"""Accounts net worth block: History | Projection | Scenarios sub-tabs, currency chips, and the scope carried through links/forms.
 
 Plain server-rendered links; no JavaScript. `Scope` is a `str` (the owner view, so existing code keeps working) that also
 carries which sub-tab is open and which currency (if any) was chosen explicitly.
@@ -10,12 +10,11 @@ from html import escape
 from urllib.parse import parse_qs, urlencode
 
 from history import history_panel
-import buckets_ui
 import projections_ui
 import scenarios_ui
 from projections import available_currencies, eligible_accounts
 
-CHARTS = ("history", "projection", "scenarios", "buckets")
+CHARTS = ("history", "projection", "scenarios")
 ANCHOR = ""      # no #fragment: it jumped the clicked block to the top of the window; dashboard.js keeps the scroll instead
 KEEP = object()
 
@@ -102,7 +101,7 @@ def _tabs(scope):
         return (f'<a href="{escape(target.url(anchor=True) if chart == "history" else projection_href(target))}"'
                 + (' aria-current="page"' if scope.chart == chart else "") + f'>{label}</a>')
     return (f'<nav class="owner-tabs nw-tabs" aria-label="Net worth chart">{link("History", "history")}'
-            f'{link("Projection", "projection")}{link("Scenarios", "scenarios")}{link("Buckets", "buckets")}</nav>')
+            f'{link("Projection", "projection")}{link("Scenarios", "scenarios")}</nav>')
 
 
 def _chips(scope, currencies):
@@ -110,7 +109,7 @@ def _chips(scope, currencies):
         return ""
     history = scope.chart == "history"
     chosen = scope.currency if history else (scope.currency or (scenarios_ui.default_currency(currencies)
-                                                                if scope.chart in ("scenarios", "buckets") else currencies[0]))
+                                                                if scope.chart == "scenarios" else currencies[0]))
     items = ([("All", None)] if history else []) + [(code, code) for code in currencies]
     links = "".join(
         f'<a href="{escape(scope.but(currency=code).url(anchor=True))}"'
@@ -165,10 +164,6 @@ def build(db, scope, people, *, timeline, money, has_backdated, projection=None,
     elif scope.chart == "scenarios":
         panel = scenarios_ui.build(db, scope, scope.currency or scenarios_ui.default_currency(currencies), scope.params,
                                     **scenarios_args(projection))
-    elif scope.chart == "buckets":
-        panel = buckets_ui.build(db, scope, scope.currency or buckets_ui.default_currency(currencies), scope.params, people,
-                                 token=projection["token"], section_for=projection["section_for"],
-                                 places=projection["places"], today=projection["today"])
     else:
         panel = history_panel(timeline, money, has_backdated=has_backdated, currency=scope.currency)
     html = (f'<div id="net-worth" class="nw"><div class="nw-bar">{_tabs(scope)}{_chips(scope, currencies)}</div>'

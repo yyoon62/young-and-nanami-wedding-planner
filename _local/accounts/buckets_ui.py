@@ -1,4 +1,5 @@
-"""Buckets tab (L34): savings goals over the real accounts, inside Accounts (History | Projection | Scenarios | Buckets).
+"""Buckets page (L34): savings goals over the real accounts. Its own top-level page (/buckets, next to Transactions);
+old `/?chart=buckets` links redirect here.
 
 Server-rendered and JavaScript-free: every change is a small POST form to /buckets (the server checks the page token,
 or session + exact origin + CSRF on the host) that redirects back here with the touched bucket's drawer open. Pills
@@ -14,7 +15,8 @@ from datetime import date
 from decimal import Decimal
 from html import escape
 import sqlite3
-from urllib.parse import urlencode
+import re
+from urllib.parse import parse_qs, urlencode
 
 import buckets_store as store
 from projections import BUCKETS as SECTION_BUCKET, available_currencies, eligible_accounts, load_assumptions
@@ -130,9 +132,37 @@ def gather(db, view, currency, *, today, section_for, places):
                  [b for b in buckets if not b["archived"] and b["mode"] == "share"])
 
 
-# ---------------------------------------------------------------- urls
+# ---------------------------------------------------------------- scope and urls
+class Where(str):
+    """The owner view (`str(where)`) plus the currency chosen explicitly (None = the default)."""
+
+    def __new__(cls, view="Household", currency=None):
+        where = super().__new__(cls, view)
+        where.currency = currency
+        return where
+
+
+def parse(query, people):
+    """(Where, params) from a query string, or ValueError(message) for a 400. Unknown parameters are ignored."""
+    values = parse_qs(query, keep_blank_values=True)
+    view = values.get("view", ["Household"])
+    if len(view) != 1 or view[0] not in ("Household", *people):
+        raise ValueError("Unknown inventory view.")
+    currency = values.get("currency")
+    if currency is not None and (len(currency) != 1 or not re.fullmatch("[A-Z]{3}", currency[0])):
+        raise ValueError("Unknown currency.")
+    return Where(view[0], currency[0] if currency else None), {k: v[0] for k, v in values.items() if v}
+
+
+def legacy_redirect(query):
+    """`/?chart=buckets&…` (the tab's old home, L34 B1) -> the same view on /buckets."""
+    values = parse_qs(query)
+    keep = {k: values[k][0] for k in ("view", "currency", "open", "new") if k in values}
+    return PATH + ("?" + urlencode(keep) if keep else "")
+
+
 def url(scope, *, open_=None, error=None, new=None, form=None):
-    query = {"chart": "buckets"}
+    query = {}
     if str(scope) != "Household":
         query["view"] = str(scope)
     if scope.currency:
@@ -146,8 +176,8 @@ def url(scope, *, open_=None, error=None, new=None, form=None):
             query["n_" + k] = v
     if error:
         query["bkt_error"] = error
-    anchor = f"#bkt-{open_}" if open_ else "#bkt-new" if new else "#net-worth"
-    return "/?" + urlencode(query) + anchor
+    anchor = f"#bkt-{open_}" if open_ else "#bkt-new" if new else ""
+    return PATH + ("?" + urlencode(query) if query else "") + anchor
 
 
 def _int(value):
@@ -398,10 +428,33 @@ def build(db, scope, currency, params, people, *, token, section_for, places, to
         grid = f'<div class="bkt-grid">{cards}</div>'
     else:
         grid = '<p class="bkt-empty">🪣 No buckets yet. Start one below: pick 🏠 House, 💍 Wedding, 🎓 College fund…</p>'
-    return (f'<section class="history nw-proj bkt" id="bkt" aria-labelledby="bkt-heading">'
-            '<h2 id="bkt-heading" class="sr">Buckets: savings goals</h2>'
+    return (f'<section class="bkt" id="bkt" aria-labelledby="bkt-heading">'
+            '<h2 id="bkt-heading" class="sr">Savings goals</h2>'
             f'{note}{_tiles(state)}{grid}{_new(scope, state, people, token, params)}{_by_account(state)}'
             f'{_done(scope, state, token)}{info()}</section>')
+
+
+def _pills(where, people, currencies, chosen):
+    owners = "".join(f'<a href="{escape(url(Where(label, where.currency if label == where else None)))}"'
+                     + (' aria-current="page"' if label == where else "") + f'>{label}</a>'
+                     for label in ("Household", *people))
+    out = f'<nav class="owner-tabs" aria-label="Inventory views">{owners}</nav>'
+    if len(currencies) > 1:
+        out += ('<nav class="owner-tabs nw-chips" aria-label="Currency">' + "".join(
+            f'<a href="{escape(url(Where(str(where), code)))}"' + (' aria-current="page"' if code == chosen else "")
+            + f'>{escape(code)}</a>' for code in currencies) + '</nav>')
+    return f'<div class="top-bar bkt-top">{out}</div>'
+
+
+def render(db, query, people, *, token, section_for, places, today):
+    """The whole page body for GET /buckets: owner pills, currency chips, the panel. ValueError(message) -> 400."""
+    where, params = parse(query, people)
+    currencies = available_currencies(eligible_accounts(db, str(where)))
+    if where.currency and where.currency not in currencies:
+        raise ValueError("Currency is unavailable in this view.")
+    currency = where.currency or default_currency(currencies)
+    return (_pills(where, people, currencies, currency)
+            + build(db, where, currency, params, people, token=token, section_for=section_for, places=places, today=today))
 
 
 # ---------------------------------------------------------------- changes
@@ -415,8 +468,7 @@ def post(db_path, data, people, *, places, today):
         currencies = available_currencies(eligible_accounts(db, view))
         if currency not in currencies:
             return 422, "Currency is unavailable in this view.", None
-        from net_worth_ui import Scope
-        scope = Scope(view, "buckets", currency if currency != default_currency(currencies) else None)
+        scope = Where(view, currency if currency != default_currency(currencies) else None)
         action, bucket_id, p = data.get("action", ""), _int(data.get("bucket")), places(currency)
         try:
             if action == "create":

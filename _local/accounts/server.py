@@ -134,7 +134,7 @@ def init_db(path):
         install_terms(db)
 
 
-NAV = (("/", "Accounts"), ("/transactions", "Transactions"))
+NAV = (("/", "Accounts"), ("/transactions", "Transactions"), ("/buckets", "Buckets"))
 
 
 def nav(current=None):
@@ -762,6 +762,17 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/new":
             return self.send(200, form({"currency": "USD", "asof": str(date.today()), "owner": "Unspecified",
                                         "update_method": DEFAULT_METHOD}, path, self.token))
+        if path == buckets_ui.PATH:
+            try:
+                with closing(sqlite3.connect(self.server.db)) as db:
+                    db.execute("BEGIN")
+                    body = buckets_ui.render(db, urlsplit(self.path).query, PEOPLE, token=self.token,
+                                             section_for=section_for, places=places, today=date.today())
+            except ValueError as exc:
+                return self.send(400, str(exc))
+            return self.send(200, page(body, current=buckets_ui.PATH, heading="Buckets"))
+        if path == "/" and "buckets" in parse_qs(urlsplit(self.path).query).get("chart", []):
+            return self.send(303, "", location=buckets_ui.legacy_redirect(urlsplit(self.path).query))
         if path == "/":
             try:
                 scope = net_worth_ui.parse(urlsplit(self.path).query, PEOPLE)
