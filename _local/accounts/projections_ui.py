@@ -10,8 +10,8 @@ from dataclasses import replace
 from account_terms import VARIABLE_NOTE, load_terms
 from debt_engine import compare_orders, month_add as plan_month_add, run_plan, schedule
 from asset_inputs import asset_rows, make_assets
-from history import series_for
-import net_chart
+import stack_chart
+from tx_money import fmt_whole
 from debt_inputs import debt_rows, make_plan
 from observed import observed_payments
 from projections import (
@@ -78,13 +78,12 @@ def gather(db, view, currency, rows, *, places, today, suggestions, section_for)
                 seed=starting_balances(rows, currency, section_for, today))
 
 
-def embed(db, view, currency, *, token, section_for, places, today, suggestions, attempted=None, errors=None,
-          history=None):
+def embed(db, view, currency, *, token, section_for, places, today, suggestions, attempted=None, errors=None):
     """The Projection panel for the Accounts page, for one (view, currency); no page chrome, no selector."""
     rows = eligible_accounts(db, view)
     g = gather(db, view, currency, rows, places=places, today=today, suggestions=suggestions, section_for=section_for)
     return _panel(view, currency, g["seed"], g["assumptions"], g["scale"], token, attempted=attempted, errors=errors,
-                  suggestion=g["suggestion"], debts=g["debts"], observed=g["observed"], history=history)
+                  suggestion=g["suggestion"], debts=g["debts"], observed=g["observed"])
 
 
 def projection_get(db_path, target, *, page, token, people, section_for, places, today, suggestions=False):
@@ -582,8 +581,32 @@ def _debt_section(plan, entries, run, a, currency, scale, money, observed=None):
     return "".join(parts)
 
 
+def _fold(title, inner, *, open_=False):
+    """A collapsed section: the page leads with the numbers and the chart; the rest is one click away."""
+    return f'<details class="stack-fold"{" open" if open_ else ""}><summary>{title}</summary>{inner}</details>' if inner else ""
+
+
+def _tiles(points, assumptions, currency):
+    """Three headline numbers (a KPI row): where you are, where the plan ends, and the monthly saving behind it."""
+    first, last = points[0].display, points[-1].display
+    assets = first.liquid + first.investments + first.retirement + first.unclassified
+    change = last.net_worth - first.net_worth
+    surplus = assumptions.surplus
+    return ('<div class="stack-tiles">'
+            f'<div class="stack-tile"><small>Net worth today</small><strong>{fmt_whole(first.net_worth, currency)}</strong>'
+            f'<span class="stack-sub">{fmt_whole(assets, currency)} assets · {fmt_whole(first.debt, currency)} debt</span></div>'
+            f'<div class="stack-tile"><small>In {assumptions.years} years</small>'
+            f'<strong>{fmt_whole(last.net_worth, currency)}</strong>'
+            f'<span class="stack-sub">{"+" if change >= 0 else ""}{fmt_whole(change, currency)} from today</span></div>'
+            f'<div class="stack-tile"><small>{"🟢" if surplus >= 0 else "🔴"} Each month</small>'
+            f'<strong>{fmt_whole(surplus, currency)}</strong>'
+            f'<span class="stack-sub">{fmt_whole(assumptions.income, currency)} in · '
+            f'{fmt_whole(assumptions.spending, currency)} out</span></div>'
+            '</div>')
+
+
 def _panel(view, currency, seed, assumptions, scale, token, *, attempted=None, errors=None,
-           suggestion=None, debts=None, observed=None, history=None):
+           suggestion=None, debts=None, observed=None):
     """The Projection panel. L29 layout: a short status line, a budget line, one collapsed ℹ️, the whole chart,
     then warnings, the suggestion, start-vs-projected cards and the long tables. Same numbers as before."""
     money = lambda value: _money(value, currency, scale)
@@ -598,17 +621,12 @@ def _panel(view, currency, seed, assumptions, scale, token, *, attempted=None, e
     points = project(seed.balances, assumptions, plan, assets)
     extra_metrics = (("unclassified", "Unclassified assets"),) if seed.unclassified_count else ()
     if seed.count:
-        date_range = f'<time>{seed.oldest}</time>'
-        if seed.oldest != seed.newest:
-            date_range += f' to <time>{seed.newest}</time> (mixed dates)'
-        asof = f'<p class="nw-line nw-asof">📅 Saved balance dates: {date_range}. {seed.count} included account(s).'
+        asof = f'📅 Balances as of <time>{seed.newest}</time>' + (' (oldest <time>' + str(seed.oldest) + '</time>)'
+                                                                 if seed.oldest != seed.newest else "")
         if seed.stale_count:
-            asof += (f' <span class="nw-stale">⚠️ {seed.stale_count} included balance(s) are stale '
-                     f'(older than {STALE_DAYS} days).</span>')
-        asof += '</p>'
+            asof += f' · <span class="nw-stale">⚠️ {seed.stale_count} older than {STALE_DAYS} days</span>'
     else:
-        asof = ('<p class="nw-line nw-asof history-backdated">No saved balances in this view. '
-                'This USD scenario starts from zero.</p>')
+        asof = 'No saved balances in this view: this scenario starts from zero.'
     warnings = []
     if seed.unclassified_count:
         warnings.append(f'<p class="history-backdated">{seed.unclassified_count} asset account(s) in sections without '
@@ -627,10 +645,6 @@ def _panel(view, currency, seed, assumptions, scale, token, *, attempted=None, e
         if not getattr(assumptions, name):
             values[name] = ""
     surplus = assumptions.surplus
-    budget = (f'<p class="nw-line nw-budget"><span class="nw-item">💰 Monthly take-home income: <strong>{money(assumptions.income)}</strong></span><span class="nw-sep"> · </span>'
-              f'<span class="nw-item">💸 Monthly spending: <strong>{money(assumptions.spending)}</strong></span><span class="nw-sep"> · </span>'
-              f'<span class="nw-item">{"🟢" if surplus >= 0 else "🔴"} Monthly net savings: <strong>{money(surplus)}</strong></span><span class="nw-sep"> · </span>'
-              f'<span class="nw-item">{escape(unit_label)}</span></p>')
     debt_note = _debt_note(seed.balances.debt if plan is None else plan.pool, assumptions.debt_target, surplus, money)
     service = ""
     if debt_note.startswith("<p>"):          # the plain debt-service sentence is fine print; warnings stay visible
@@ -647,23 +661,23 @@ def _panel(view, currency, seed, assumptions, scale, token, *, attempted=None, e
               '<a href="#projection-assumptions">Assumptions</a>. Results still use the previous assumptions.</p>'
               if errors else "")
     debt_section = _debt_section(plan, entries, run, assumptions, currency, scale, money, observed) if plan is not None else ""
+    caption = (f'<p class="stack-caption">{asof} · {escape(unit_label)} · illustrative, not a forecast</p>')
+    chart = stack_chart.render(points, assumptions.years, currency, money, unit_label=unit_label)
     return (
         '<section class="history nw-proj" aria-labelledby="projection-heading"><h2 id="projection-heading" class="sr">'
         'Net worth projection</h2>'
-        + failed + asof + budget + info
-        + '<div class="net-chart">' + net_chart.render(
-            points, assumptions.years, None if history is None else series_for(history[0], currency), currency, scale, money,
-            backdated_note=history is not None and history[1]) + '</div>'
-        + debt_note + "".join(warnings)
+        + failed + _tiles(points, assumptions, currency) + '<div class="net-chart">' + chart + '</div>' + caption
+        + debt_note + "".join(warnings) + info
         + '</section>'
-        + _suggestion_card(view, currency, token, suggestion, assumptions, scale)
-        + '<section class="history nw-detail" aria-label="Start and projected balances">'
-        + _cards(points[0].display, points[-1].display, assumptions.years, CARD_METRICS + extra_metrics, money)
-        + _annual(points, ANNUAL_METRICS + extra_metrics, money, unit_label)
-        + '</section>'
-        + debt_section
-        + _asset_section(assets, points, assumptions, currency, money)
-        + _form(view, currency, scale, token, attempted if attempted is not None else values, errors or {})
+        + _fold("💡 Suggestion from your transactions", _suggestion_card(view, currency, token, suggestion, assumptions, scale))
+        + _fold("⚙️ Edit income, spending and growth assumptions",
+                _form(view, currency, scale, token, attempted if attempted is not None else values, errors or {}),
+                open_=bool(errors))
+        + _fold("🔢 The numbers, year by year",
+                _cards(points[0].display, points[-1].display, assumptions.years, CARD_METRICS + extra_metrics, money)
+                + _annual(points, ANNUAL_METRICS + extra_metrics, money, unit_label))
+        + _fold("🏦 Debts", debt_section)
+        + _fold("💵 Savings accounts", _asset_section(assets, points, assumptions, currency, money))
         + '<details><summary>How this projection works</summary>'
           '<p>Start is the sum of included saved balances, even when their dates differ; the scenario does not '
           'estimate intervening activity. The horizon is measured from this starting point.</p>'

@@ -13,7 +13,7 @@ import tempfile
 from urllib.parse import urlencode
 
 CASES = (("Household", "USD"), ("Young", "USD"), ("Nanami", "USD"), ("Nanami", "EUR"))
-MONEY = re.compile(r"[A-Z]{3} -?[\d,]+(?:\.\d+)?|-?\d+(?:\.\d+)?%")
+MONEY = re.compile(r"[A-Z]{3} -?[\d,]+(?:\.\d+)?|-?[$€£¥][\d,]+(?:\.\d+)?|-?\d+(?:\.\d+)?%")
 
 
 def text(fragment):
@@ -32,7 +32,8 @@ def section(html, label):
 def regions(html):
     """Numbers per region, independent of where the panel sits on the page or how its prose is arranged."""
     annual = re.search(r"<details><summary>Show annual breakdown</summary>(.*?)</details>", html, re.S)
-    budget = re.search(r"Monthly take-home income:.*?</p>", html, re.S)
+    budget = (re.search(r"Monthly take-home income:.*?</p>", html, re.S)                      # the baseline page
+              or re.search(r'<div class="stack-tile"><small>[^<]*Each month</small>.*?</div>', html, re.S))   # L32 tile
     form = re.search(r'<form class="edit-form projection-form".*?</form>', html, re.S)
     notes = re.findall(r'<p class="notice" role="note">.*?</p>', html, re.S)
     return {

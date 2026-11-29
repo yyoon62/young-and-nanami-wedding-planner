@@ -130,3 +130,59 @@
     box.addEventListener("change", () => box.form.requestSubmit());
   });
 })();
+
+// L32 Projection chart: a crosshair and tooltip that snap to a year (mouse, touch, or the arrow keys).
+// The numbers come from the server's preformatted data; everything shown is set with textContent.
+(() => {
+  document.querySelectorAll(".stack-chart[data-chart]").forEach(chart => {
+    let data;
+    try { data = JSON.parse(chart.dataset.chart); } catch (e) { return; }
+    const plot = chart.querySelector(".stack-plot"), cross = chart.querySelector(".stack-cross"),
+          tip = chart.querySelector(".stack-tip"), live = chart.querySelector(".stack-live"),
+          col = chart.querySelector(".stack-plotcol");
+    if (!plot || !cross || !tip || !col || !data.years) return;
+    let current = data.years;
+    const row = (cls, name, value, strong) => {
+      const line = document.createElement("div"), label = document.createElement("span"), figure = document.createElement("strong");
+      line.className = "stack-tip-row";
+      const mark = document.createElement("i");
+      mark.className = cls;
+      label.textContent = name;
+      figure.textContent = value;
+      line.append(mark, label, figure);
+      return line;
+    };
+    function show(year) {
+      year = Math.max(0, Math.min(data.years, year));
+      current = year;
+      const entry = data.rows[year];
+      if (!entry) return;
+      cross.setAttribute("d", "M" + (1000 * year / data.years) + " 0V1000");
+      cross.removeAttribute("hidden");
+      const head = document.createElement("div");
+      head.className = "stack-tip-head";
+      head.textContent = entry.when;
+      tip.replaceChildren(head, row("stack-tline", "Net worth", entry.net));
+      entry.parts.forEach(([name, value, key]) => {
+        tip.append(row("stack-tkey" + (/^[a-z]+$/.test(key) ? " stack-c-" + key : ""), name, value));
+      });
+      tip.hidden = false;
+      const width = col.getBoundingClientRect().width, x = width * year / data.years, w = tip.offsetWidth;
+      tip.style.left = Math.max(0, Math.min(width - w, x > width / 2 ? x - w - 12 : x + 12)) + "px";
+      live.textContent = entry.when + ": net worth " + entry.net + ". " + entry.parts.map(p => p[0] + " " + p[1]).join(", ") + ".";
+    }
+    const hide = () => { cross.setAttribute("hidden", ""); tip.hidden = true; };
+    const year = e => { const r = plot.getBoundingClientRect(); return Math.round(data.years * (e.clientX - r.left) / r.width); };
+    plot.addEventListener("pointermove", e => show(year(e)));
+    plot.addEventListener("pointerdown", e => show(year(e)));
+    plot.addEventListener("pointerleave", hide);
+    plot.addEventListener("focus", () => show(current));
+    plot.addEventListener("blur", hide);
+    plot.addEventListener("keydown", e => {
+      const step = {ArrowLeft: -1, ArrowRight: 1, Home: -data.years, End: data.years}[e.key];
+      if (step === undefined) return;
+      e.preventDefault();
+      show(current + step);
+    });
+  });
+})();

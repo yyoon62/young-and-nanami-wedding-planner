@@ -88,6 +88,9 @@ class BrowserTerms(unittest.TestCase):
                     page.goto(origin + target)
                     overflow = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
                     self.assertLessEqual(overflow, 1, f"{target} overflows the {width}px viewport by {overflow}px")
+                folded = page.locator("details.stack-fold", has_text="🏦").first          # L32: Debts is a collapsed section
+                if folded.get_attribute("open") is None:
+                    folded.locator("> summary").click()
                 section = page.locator("section[aria-labelledby=debt-heading]")
                 expect(section.locator("tbody tr").first).to_be_visible()
                 expect(section).to_contain_text("Birch Auto Loan")

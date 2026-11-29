@@ -462,7 +462,13 @@ class BrowserTx(unittest.TestCase):
     def test_projections_apply_one_click_then_advanced_toggles(self):
         seed_fictional(self.path)
         with block_network(allow_loopback=True), running(self.path) as origin, self.browser() as page:
+            def fold(words):                                  # L32: these sections are collapsed until opened
+                section = page.locator("details.stack-fold", has_text=words).first
+                if section.get_attribute("open") is None:
+                    section.locator("> summary").click()
+
             page.goto(origin + "/projections")
+            fold("Suggestion")
             expect(page.locator("#projection-suggestion")).to_be_visible()
             text = page.locator("section[aria-labelledby=projection-suggestion]").inner_text()
             self.assertIn("avg of Aug–Oct 2026, 3 full months, USD", text)
@@ -475,11 +481,14 @@ class BrowserTx(unittest.TestCase):
             self.assertNotIn("2026-11\tUSD", text)        # the partial current month is not averaged
             with closing(sqlite3.connect(self.path)) as db:
                 self.assertEqual(db.execute("SELECT count(*) FROM projection_assumptions").fetchone()[0], 0)
+            fold("Edit income")
             self.assertFalse(page.locator("input[name=hysa_apy]").is_visible())      # rates hidden under Advanced
             self.assertTrue(page.locator("input[name=income]").is_visible())
             with page.expect_navigation():
                 page.get_by_role("button", name="Use these as my income and spending").click()
+            fold("Suggestion")
             expect(page.get_by_text("Already saved as your income and spending")).to_be_visible()
+            fold("Edit income")
             self.assertEqual(page.locator("input[name=income]").input_value(), "3000.00")
             page.get_by_text("Advanced: targets, rates, display units").click()
             expect(page.locator("input[name=hysa_apy]")).to_be_visible()

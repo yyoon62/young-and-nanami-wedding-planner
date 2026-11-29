@@ -1,5 +1,7 @@
 """L29: Projection folded into Accounts. Fictional DBs only; the clock is pinned; no network."""
 from contextlib import closing
+from decimal import Decimal
+from html import unescape
 import json
 from pathlib import Path
 import re
@@ -56,6 +58,12 @@ class Golden(Base):
             for region in GOLDEN[case]:
                 with self.subTest(case=case, region=region):
                     want, have = GOLDEN[case][region], json.loads(json.dumps(got[case][region]))
+                    if region == "budget":
+                        # L32: the three monthly figures sit in one tile as "$5,200 in · $3,400 out" and a net amount, in
+                        # symbol form: the numbers are pinned, not the notation or the order.
+                        amount = lambda token: Decimal(re.sub(r"[^\d.\-]", "", token))
+                        self.assertEqual(sorted(map(amount, have)), sorted(map(amount, want)))
+                        continue
                     # The suggestion card now shows the averages first and the months table inside a collapsed ℹ️.
                     self.assertEqual(sorted(have) if region == "suggest" else have,
                                      sorted(want) if region == "suggest" else want)
@@ -68,94 +76,49 @@ class Golden(Base):
 
 
 class Chart(Base):
-    """L29-5: saved zone | break | projected curve, one y-scale, joined at the latest saved date."""
+    """L32: the projection is ONE stacked-area chart under three headline numbers. (The saved-history line that the
+    older chart drew left of the projection is not drawn here; the History tab keeps it.)"""
 
-    def paths(self, html):
-        svg = re.search(r'<svg class="history-plot nw-plot".*?</svg>', html, re.S)[0]
-        grab = lambda cls: re.search(rf'<(?:path|polyline) class="[^"]*\b{cls}\b[^"]*"[^>]*?(?:d|points)="([^"]*)"', svg)
-        return svg, {name: (m[1] if (m := grab(name)) else None)
-                     for name in ("nw-saved", "nw-projected", "nw-split", "nw-break", "nw-step", "nw-zero", "nw-stepdot")}
+    def chart(self, html):
+        svg = re.search(r'<svg class="stack-plot".*?</svg>', html, re.S)[0]
+        data = json.loads(unescape(re.search(r'data-chart="([^"]*)"', html)[1]))
+        return svg, data
 
-    def saved_history(self, view, currency):
-        with closing(sqlite3.connect(self.path)) as db:
-            db.row_factory = sqlite3.Row
-            owner = "(? = 'Household' OR a.owner IN (?, 'Joint'))"
-            points = db.execute(f"""SELECT h.* FROM balance_history h JOIN accounts a ON a.id=h.account_id
-                WHERE a.excluded=0 AND {owner} ORDER BY h.asof, h.account_id""", (view, view)).fetchall()
-        return history.series_for(history.net_worth(points), currency)
-
-    def test_example_6_the_past_and_the_projection_meet_at_the_latest_saved_date(self):
+    def test_assets_stack_above_zero_debt_hangs_below_and_a_net_worth_line_rides_over_them(self):
         html = self.get("/?chart=projection")[2]
-        svg, p = self.paths(html)
-        series = [(d, v) for d, v in self.saved_history("Household", "USD") if v is not None]
-        self.assertGreaterEqual(len(series), 3)
-        dots = re.findall(r"M([\d.]+) ([\d.]+)h0", re.search(r'class="history-dots nw-saved"[^>]*d="([^"]*)"', svg)[1])
-        self.assertEqual(len(dots), len(series))                              # one dot per saved date, none invented
-        xs = [float(x) for x, _ in dots]
-        self.assertEqual(xs, sorted(xs))
-        join = float(re.search(r"M([\d.]+) 4V", p["nw-split"] and "M" + p["nw-split"].lstrip("M"))[1])
-        self.assertEqual(xs[-1], join)                                        # the last saved date sits on the break mark
-        first = [float(n) for n in p["nw-projected"].split()[0].split(",")]
-        self.assertEqual(first[0], join)                                      # month 0 starts there
-        self.assertEqual(first[1], float(dots[-1][1]))                        # values agree: one point, no step
-        self.assertIsNone(p["nw-step"])
-        self.assertNotIn("nw-stepnote", html)
-        self.assertIsNotNone(p["nw-break"])
-        self.assertIn('class="nw-zone nw-zone-saved">Saved<', html)
-        self.assertIn('class="nw-zone nw-zone-proj">Projected<', html)
-        self.assertIn("Left of the break mark the time scale is compressed", html)
-        self.assertLess(xs[-1] - xs[0], 160.001)                              # the saved zone is a fixed, compressed width
+        svg, data = self.chart(html)
+        bands = re.findall(r'<polygon class="stack-band stack-c-(\w+)"', svg)
+        self.assertIn("cash", bands)
+        self.assertEqual(len(bands), len(set(bands)))                                   # one band per source
+        self.assertEqual(bands[0] == "debt", "debt" in bands)                           # debt, when present, is drawn first
+        self.assertEqual(len(re.findall(r'<polyline class="stack-net"', svg)), 1)
+        self.assertIn("Net worth", re.search(r'<ul class="stack-legend".*?</ul>', html, re.S)[0])
+        self.assertNotIn("nw-saved", html)                                              # no history line in this tab
+        self.assertEqual(len(data["rows"]), data["years"] + 1)
+        self.assertEqual(data["rows"][0]["when"], "Today")
 
-    def test_example_6_projection_is_visually_distinct_from_the_saved_line_in_css(self):
-        css = Path(__file__).with_name("style.css").read_text()
-        projected = re.search(r"\.nw-projected \{([^}]*)\}", css)[1]
-        saved = re.search(r"\.nw-saved \{([^}]*)\}", css)[1]
-        self.assertIn("stroke-dasharray", projected)
-        self.assertNotIn("stroke-dasharray", saved)
+    def test_the_chart_and_the_annual_table_tell_the_same_numbers(self):
+        html = self.get("/?chart=projection")[2]
+        _, data = self.chart(html)
+        table = re.search(r"<details><summary>Show annual breakdown</summary>(.*?)</details>", html, re.S)[1]
+        nets = [Decimal(re.sub(r"[^\d.\-]", "", m)) for m in
+                re.findall(r'<th scope="row">[^<]*</th><td class="num">([^<]*)</td>', table)]
+        shown = [Decimal(re.sub(r"[^\d.\-]", "", row["net"])) for row in data["rows"]]
+        self.assertEqual(len(nets), len(shown))
+        for year, (from_table, from_chart) in enumerate(zip(nets, shown)):
+            self.assertAlmostEqual(float(from_table), float(from_chart), delta=0.5, msg=f"year {year}")
 
-    def test_a_backdated_edit_shows_a_labelled_step_and_never_shifts_either_line(self):
+    def test_a_scenario_with_nothing_to_plot_says_so_instead_of_drawing_an_empty_frame(self):
         self.srv.shutdown()
-        other = self.path.with_name("backdated.sqlite3")
-        seed(other, backdated=True)
-        with running(other) as srv:
+        empty = self.path.with_name("empty.sqlite3")
+        init_db(empty)
+        with running(empty) as srv:
             html = fetch(srv, "/?chart=projection")[2]
-            history_html = fetch(srv, "/")[2]
-        svg, p = self.paths(html)
-        self.assertIsNotNone(p["nw-step"])
-        self.assertIsNotNone(p["nw-stepdot"])
-        self.assertIn("nw-stepnote", html)
-        self.assertIn("Saved history ends at <strong>USD 980.00</strong> on 2026-11-27", html)
-        self.assertIn("start the projection at <strong>USD 580.00</strong>", html)
-        self.assertIn("(difference USD -400.00)", html)
-        self.assertIn("Drawn as a step, nothing shifted", html)
-        self.assertIn("After a backdated edit, history can show later saved balances", html)
-        self.assertIn("Start: USD 580.00", html)                              # the projection still starts from the accounts
-        self.assertIn("USD 980.00", history_html)                             # History keeps today's behaviour
-        dots = re.findall(r"M([\d.]+) ([\d.]+)h0", re.search(r'class="history-dots nw-saved"[^>]*d="([^"]*)"', svg)[1])
-        start_y = float(p["nw-projected"].split()[0].split(",")[1])
-        self.assertNotEqual(float(dots[-1][1]), start_y)                      # two different values, both drawn as they are
+        self.assertIn("Nothing to plot yet", html)
+        self.assertNotIn('class="stack-plot"', html)
 
-    def test_example_6_with_fewer_than_two_saved_dates_the_chart_still_renders(self):
-        self.srv.shutdown()
-        other = self.path.with_name("single.sqlite3")
-        init_db(other)
-        with closing(sqlite3.connect(other)) as db, db:
-            db.execute("""INSERT INTO accounts (institution,nickname,kind,side,currency,balance,asof,owner,update_method)
-                VALUES ('Fict','One','Checking','asset','USD','100.00','2026-11-20','Young','F')""")
-        with running(other) as srv:
-            status, _, html = fetch(srv, "/?chart=projection")
-            empty = self.path.with_name("empty.sqlite3")
-            init_db(empty)
-            status2, _, html2 = fetch(srv, "/?chart=projection")
-        for code, page_html in ((status, html), (status2, html2)):
-            self.assertEqual(code, 200)
-            self.assertIn('class="history-trace nw-projected"', page_html)
-            self.assertNotIn("nw-saved", page_html.partition("</svg>")[0].replace("history-trace nw-projected", ""))
-            self.assertIn("Saved history is too short to draw", page_html)
-            self.assertIn("nw-start", page_html)
-
-    def test_every_money_string_on_the_projection_tab_uses_the_app_format_never_a_bare_dollar_sign(self):
-        """USD 1,234.56 / EUR 1,234.56 everywhere, in text, tooltips, aria-labels and the chart description."""
+    def test_symbol_amounts_appear_only_in_the_tiles_and_chart_everything_else_keeps_the_app_format(self):
+        """Tiles, axis, end labels and the tooltip data say $1,235; the rest of the tab says USD 1,234.56."""
         self.srv.shutdown()
         other = self.path.with_name("backdated.sqlite3")
         seed(other, backdated=True)
@@ -167,10 +130,14 @@ class Chart(Base):
                 ("backdated Young", srv, "/?view=Young&chart=projection"), ("empty db", lone, "/?chart=projection"))}
         for name, html in pages.items():
             with self.subTest(page=name):
-                self.assertEqual(re.findall(r"[-+]?[$€£¥]\s?\d[\d,.]*", html), [])
+                rest = re.sub(r'<div class="stack-tiles">(?:<div class="stack-tile">.*?</div>)+</div>', "", html, flags=re.S)
+                rest = re.sub(r'<svg class="stack-(?:yaxis|xaxis|ends)".*?</svg>', "", rest, flags=re.S)
+                rest = re.sub(r'data-chart="[^"]*"', "", rest)
+                self.assertEqual(re.findall(r"[-+]?[$€£¥]\s?\d[\d,.]*", rest), [])
                 self.assertIn("USD", html)
-        self.assertRegex(pages["backdated"], r"Saved net worth ends at USD 980\.00\. Projection starts at USD 580\.00")
-        self.assertRegex(pages["backdated EUR"], r"Projection starts at EUR 9,000\.00 and ends at EUR [\d,]+\.\d\d")
+        self.assertRegex(pages["backdated"], r'<div class="stack-tiles"><div class="stack-tile"><small>Net worth today</small><strong>\$580</strong>')
+        self.assertRegex(pages["backdated EUR"], r"Net worth goes from EUR 9,000\.00 to EUR [\d,]+\.\d\d")
+        self.assertRegex(pages["backdated EUR"], r'Net worth today</small><strong>€9,000</strong>')
 
     def test_phone_and_desktop_share_one_markup_no_inline_styles(self):
         html = self.get("/?chart=projection")[2]
@@ -256,12 +223,13 @@ class Panel(Base):
 
     def test_all_projection_pieces_are_in_the_panel_in_the_requested_order(self):
         html = self.get("/?chart=projection")[2]
-        order = [html.index(m) for m in ('id="net-worth"', 'class="net-chart"', 'id="projection-suggestion"',
+        order = [html.index(m) for m in ('id="net-worth"', 'class="stack-tiles"', 'class="net-chart"',
+                                         'id="projection-suggestion"', 'id="projection-assumptions"',
                                          'class="cards projection-cards"', 'Show annual breakdown', 'id="debt-heading"',
-                                         'id="asset-heading"', 'id="projection-assumptions"')]
+                                         'id="asset-heading"')]
         self.assertEqual(order, sorted(order))
         for needle in ("Advanced: targets, rates, display units", "Avalanche vs snowball", "rate missing", "Rate missing for",
-                       "Planned only:", "With extra:", "Saved balance dates", "stale", "How this projection works"):
+                       "Planned only:", "With extra:", "Balances as of", "stale", "How this projection works"):
             self.assertIn(needle, html, needle)
 
     def test_hosted_inputs_hide_suggestions_and_observed_payments(self):

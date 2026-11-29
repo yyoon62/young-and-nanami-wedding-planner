@@ -264,8 +264,8 @@ class EndpointTests(unittest.TestCase):
         status, _, body = self.call()
         self.assertEqual(status, 200)
         for label in ("Start: USD -174.82", "Start: USD 325.88",
-                      "<time>2026-10-01</time> to <time>2026-11-26</time> (mixed dates)",
-                      "not treated as spendable cash", "Dotted line: zero.",
+                      "Balances as of <time>2026-11-26</time> (oldest <time>2026-10-01</time>)",
+                      "not treated as spendable cash", 'class="stack-plot"',
                       'role="img"', "Show annual breakdown", "does not refresh"):
             self.assertIn(label, body)
         self.assertNotIn("USD 777.77", self.panel(body))

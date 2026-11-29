@@ -139,7 +139,7 @@ def build(db, scope, people, *, timeline, money, has_backdated, projection=None,
     if scope.chart == "projection":
         attempted, errors = form_state or (None, None)
         panel = projections_ui.embed(db, str(scope), scope.currency or currencies[0], attempted=attempted, errors=errors,
-                                     history=(timeline, has_backdated), **projection)
+                                     **projection)
     else:
         panel = history_panel(timeline, money, has_backdated=has_backdated, currency=scope.currency)
     html = (f'<div id="net-worth" class="nw"><div class="nw-bar">{_tabs(scope)}{_chips(scope, currencies)}</div>'
