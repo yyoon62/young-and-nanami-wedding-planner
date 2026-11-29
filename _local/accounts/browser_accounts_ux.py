@@ -109,6 +109,21 @@ class BrowserAccountsUx(unittest.TestCase):
             last = page.locator(".stack-lkey").nth(page.locator(".stack-lkey").count() - 2).get_attribute("data-series")
             self.check_filter(page, first, last)
 
+    def test_net_line_follows_the_visible_series(self):
+        with self.page() as page:
+            page.goto(self.origin + "/?chart=scenarios")
+            line = page.locator("polyline.stack-net")
+            nums = lambda points: [round(float(n)) for n in points.replace(",", " ").split()]
+            full = line.get_attribute("points")
+            keys = [k.get_attribute("data-series") for k in page.locator(".stack-lkey").all()]
+            moved = 0
+            for key in (k for k in keys if k != "net"):
+                page.locator(f".stack-lkey[data-series={key}]").click()
+                moved += line.get_attribute("points") != full
+                page.locator(f".stack-lkey[data-series={key}]").click()
+                self.assertEqual(nums(line.get_attribute("points")), nums(full))   # all shown again: the full net worth
+            self.assertGreater(moved, 0)
+
     def test_filter_survives_a_slider_update(self):
         with self.page() as page:
             page.goto(self.origin + "/?chart=scenarios")

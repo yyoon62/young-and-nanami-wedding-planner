@@ -214,14 +214,15 @@
       head.className = "stack-tip-head";
       head.textContent = entry.when;
       tip.replaceChildren(head);
-      if (!stackHidden.has("net")) tip.append(row("stack-tline", "Net worth", entry.net));
+      const filtered = data.plot && data.plot.series.some(s => stackHidden.has(s.k));
+      if (!stackHidden.has("net") && !filtered) tip.append(row("stack-tline", "Net worth", entry.net));
       entry.parts.filter(p => !stackHidden.has(p[2])).forEach(([name, value, key]) => {
         tip.append(row("stack-tkey" + (/^[a-z]+$/.test(key) ? " stack-c-" + key : ""), name, value));
       });
       tip.hidden = false;
       const width = col.getBoundingClientRect().width, x = width * year / data.years, w = tip.offsetWidth;
       tip.style.left = Math.max(0, Math.min(width - w, x > width / 2 ? x - w - 12 : x + 12)) + "px";
-      live.textContent = entry.when + (stackHidden.has("net") ? ": " : ": net worth " + entry.net + ". ") + entry.parts.filter(p => !stackHidden.has(p[2])).map(p => p[0] + " " + p[1]).join(", ") + ".";
+      live.textContent = entry.when + (stackHidden.has("net") || filtered ? ": " : ": net worth " + entry.net + ". ") + entry.parts.filter(p => !stackHidden.has(p[2])).map(p => p[0] + " " + p[1]).join(", ") + ".";
     }
     const hide = () => { cross.setAttribute("hidden", ""); tip.hidden = true; };
     // Legend filter: refit the axis to what is still shown. Every sample of every series came with the page (data.plot),
@@ -254,8 +255,12 @@
         shown.push({s, lower, upper});
         if (s.d === "up") up = upper; else down = upper;
       });
+      // With everything shown the line is the server's net worth. With a series hidden it is the sum of the series
+      // still shown (bands above zero minus debt/shortfall below), so it follows the filter instead of staying put.
+      const filtered = pd.series.some(s => stackHidden.has(s.k));
+      const net = filtered ? up.map((u, i) => u + down[i]) : pd.net;
       let top = Math.max(0, ...up), bottom = Math.min(0, ...down);
-      if (showNet) { top = Math.max(top, ...pd.net); bottom = Math.min(bottom, ...pd.net); }
+      if (showNet) { top = Math.max(top, ...net); bottom = Math.min(bottom, ...net); }
       const grid = plot.querySelectorAll(".stack-grid"), yaxis = chart.querySelector(".stack-yaxis"),
             ends = chart.querySelector(".stack-ends"), over = chart.querySelector(".scn-over");
       grid.forEach(g => g.remove());
@@ -278,9 +283,9 @@
           ends.append(g);
         }
       });
-      const net = plot.querySelector(".stack-net");
-      if (net) net.setAttribute("points", pts(pd.x, pd.net).join(" "));
-      const before = plot.querySelector(".stack-band") || net;
+      const line = plot.querySelector(".stack-net");
+      if (line) line.setAttribute("points", pts(pd.x, net).join(" "));
+      const before = plot.querySelector(".stack-band") || line;
       for (let t = Math.ceil(axisBottom / step - 1e-9) * step; t <= axisTop + 1e-9; t += step) {
         plot.insertBefore(make("path", {"class": "stack-grid" + (Math.abs(t) < 1e-9 ? " stack-zero" : ""),
                                         "vector-effect": "non-scaling-stroke", d: "M0 " + y(t) + "H1000"}), before);
