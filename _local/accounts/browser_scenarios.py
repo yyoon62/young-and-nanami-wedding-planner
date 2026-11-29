@@ -86,6 +86,18 @@ class BrowserScenarios(unittest.TestCase):
             page.locator(".stack-lkey[data-series=debt]").click()
             expect(page.locator("svg.stack-plot polygon[data-series=debt]")).to_be_visible()
 
+    def test_net_worth_legend_item_toggles_the_line(self):
+        with self.page() as page:
+            self.goto(page)
+            line = page.locator("svg.stack-plot polyline[data-series=net]")
+            expect(line).to_be_visible()
+            page.locator(".stack-lkey[data-series=net]").click()
+            expect(line).to_be_hidden()
+            page.locator("svg.stack-plot").hover()
+            self.assertNotIn("Net worth", page.locator(".stack-tip").inner_text())
+            page.locator(".stack-lkey[data-series=net]").click()
+            expect(line).to_be_visible()
+
     def test_without_javascript_the_update_button_does_the_same(self):
         with self.page(javascript=False) as page:
             self.goto(page)

@@ -163,14 +163,15 @@
       const head = document.createElement("div");
       head.className = "stack-tip-head";
       head.textContent = entry.when;
-      tip.replaceChildren(head, row("stack-tline", "Net worth", entry.net));
+      tip.replaceChildren(head);
+      if (!stackHidden.has("net")) tip.append(row("stack-tline", "Net worth", entry.net));
       entry.parts.filter(p => !stackHidden.has(p[2])).forEach(([name, value, key]) => {
         tip.append(row("stack-tkey" + (/^[a-z]+$/.test(key) ? " stack-c-" + key : ""), name, value));
       });
       tip.hidden = false;
       const width = col.getBoundingClientRect().width, x = width * year / data.years, w = tip.offsetWidth;
       tip.style.left = Math.max(0, Math.min(width - w, x > width / 2 ? x - w - 12 : x + 12)) + "px";
-      live.textContent = entry.when + ": net worth " + entry.net + ". " + entry.parts.filter(p => !stackHidden.has(p[2])).map(p => p[0] + " " + p[1]).join(", ") + ".";
+      live.textContent = entry.when + (stackHidden.has("net") ? ": " : ": net worth " + entry.net + ". ") + entry.parts.filter(p => !stackHidden.has(p[2])).map(p => p[0] + " " + p[1]).join(", ") + ".";
     }
     const hide = () => { cross.setAttribute("hidden", ""); tip.hidden = true; };
     const apply = () => {

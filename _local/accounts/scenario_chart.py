@@ -161,7 +161,8 @@ def render(series, horizon_years, events, low, currency, *, unit_label="Today’
     legend = "".join(f'<li><button type="button" class="stack-lkey" data-series="{k}" aria-pressed="true" '
                      f'title="Click to hide or show"><span class="stack-key stack-c-{k}" aria-hidden="true"></span>{escape(l)}</button></li>'
                      for k, l in used)
-    legend += '<li><span class="stack-line-key" aria-hidden="true"></span>Net worth</li>'
+    legend += ('<li><button type="button" class="stack-lkey" data-series="net" aria-pressed="true" title="Click to hide or show">'
+               '<span class="stack-line-key" aria-hidden="true"></span>Net worth</button></li>')
     summary = (f"Stacked areas of projected net worth, today to year {horizon_years}: cash and savings, retirement and "
                f"other, home equity above zero; existing debt and any cash shortfall below. Net worth goes from "
                f"{fmt_whole(round(net_values[0]), currency)} to {fmt_whole(round(net_values[-1]), currency)}. "
@@ -175,7 +176,7 @@ def render(series, horizon_years, events, low, currency, *, unit_label="Today’
         '<svg class="stack-plot" viewBox="0 0 1000 1000" preserveAspectRatio="none" role="img" tabindex="0" '
         f'aria-labelledby="stack-title stack-desc"><title id="stack-title">Projected net worth, {escape(unit_label)}</title>'
         f'<desc id="stack-desc">{escape(summary)}</desc>{grid}{"".join(parts)}{lines}'
-        f'<polyline class="stack-net" vector-effect="non-scaling-stroke" points="{net}"/>'
+        f'<polyline class="stack-net" data-series="net" vector-effect="non-scaling-stroke" points="{net}"/>'
         '<path class="stack-cross" vector-effect="non-scaling-stroke" d="" hidden/></svg>'
         f'{over}'
         f'<svg class="stack-xaxis" width="100%" height="22" aria-hidden="true">{xlabels}</svg>'
