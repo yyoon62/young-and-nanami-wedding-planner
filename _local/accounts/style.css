@@ -623,8 +623,14 @@ details.advanced[open] > summary { margin-bottom: .5rem; }
 .scn-savebar, .scn-manage { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: 0; }
 .scn-savebar input[type=text], .scn-manage input[type=text] { width: 11rem; max-width: 100%; min-height: 34px; margin: 0; padding: .2rem .9rem; border-radius: 999px; }
 .scn-savebar button, .scn-manage button { min-height: 34px; padding: .2rem .95rem; border-radius: 999px; }
-.scn-delete { background: var(--surface); color: var(--text-secondary); border: 1px solid var(--border-strong); font-weight: 600; }
-.scn-delete:hover { background: var(--pill); color: #2b2320; }
+.scn-pill { display: inline-flex; align-items: center; border-radius: 999px; }
+.scn-pill > a { padding-right: .4rem; }
+.scn-pill-on { background: var(--rose-bg); }
+.scn-x-form { display: inline-flex; margin: 0; }
+.scn-x { min-height: 0; width: 1.5rem; height: 1.5rem; margin: 0 .3rem 0 0; padding: 0; border: 0; border-radius: 50%; background: none;
+  color: var(--text-muted); font-size: .8rem; line-height: 1; cursor: pointer; }
+.scn-x:hover { background: var(--border-strong); color: #2b2320; }
+.scn-x:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .scn-legendrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .3rem .8rem; margin: 0 0 .5rem; }
 .scn-legendrow .stack-legend { margin: 0; }
 .scn-evline { stroke: var(--text-muted); stroke-width: 1; stroke-dasharray: 2 4; fill: none; opacity: .8; }

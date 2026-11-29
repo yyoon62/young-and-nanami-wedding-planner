@@ -128,8 +128,12 @@ class BrowserScenarios(unittest.TestCase):
             expect(page.locator("#scn-form [data-id=wed] output")).to_have_text("$80,000")
             page.locator(".scn-pills a", has_text="Plan B").click()
             expect(page.locator("#scn-form [data-id=wed] output")).to_have_text("$125,000")  # saved inputs, exactly
-            page.get_by_role("button", name="Delete “Plan B”").click()               # right next to Save as new
+            page.get_by_role("button", name="Delete Plan B").click()                 # the ✕ on its pill
             expect(page.locator(".scn-pills a", has_text="Plan B")).to_have_count(0)
+            # Enter in the name box saves, it never deletes a scenario
+            page.locator(".scn-savebar input[name=name]").fill("Plan Z")
+            page.locator(".scn-savebar input[name=name]").press("Enter")
+            expect(page.locator(".scn-pills a[aria-current=page]")).to_have_text("Plan Z")
 
     def test_phone_no_horizontal_scroll_and_sliders_usable(self):
         with self.page(width=390, height=844) as page:

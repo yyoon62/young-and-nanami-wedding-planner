@@ -185,11 +185,25 @@ def _group(title, ids, inputs, currency):
             + "".join(_slider(scenarios.BY_ID[i], inputs[i], currency) for i in ids) + '</div>')
 
 
-def _pills(scope, saved_list, selected, years):
-    items = [("⭐ Defaults", None)] + [(escape(s["name"]), s["id"]) for s in saved_list]
-    links = "".join(f'<a href="{escape(url(scope, years=years, scenario=sid))}"'
-                    + (' aria-current="page"' if sid == selected else "") + f'>{label}</a>' for label, sid in items)
-    return f'<nav class="owner-tabs scn-pills" aria-label="Saved scenarios">{links}</nav>'
+def _pills(scope, saved_list, selected, years, token, currency):
+    """Defaults plus one pill per saved scenario; each saved pill has its own small ✕ (a one-button POST form: no
+    default-button surprise when Enter is pressed in the name box)."""
+    def link(label, sid):
+        return (f'<a href="{escape(url(scope, years=years, scenario=sid))}"'
+                + (' aria-current="page"' if sid == selected else "") + f'>{label}</a>')
+
+    def cross(item):
+        fields = (("token", token), ("view", str(scope)), ("currency", currency), ("years", years), ("action", "delete"),
+                  ("scenario", item["id"]), ("keep", selected or ""))
+        hidden = "".join(f'<input type="hidden" name="{k}" value="{escape(str(v))}">' for k, v in fields)
+        name = escape(item["name"], quote=True)
+        return (f'<form method="post" action="{PATH}" class="scn-x-form">{hidden}'
+                f'<button class="scn-x" title="Delete “{name}”" aria-label="Delete {name}">✕</button></form>')
+
+    out = [link("⭐ Defaults", None)]
+    out += [f'<span class="scn-pill{" scn-pill-on" if s["id"] == selected else ""}">{link(escape(s["name"]), s["id"])}{cross(s)}</span>'
+            for s in saved_list]
+    return f'<nav class="owner-tabs scn-pills" aria-label="Saved scenarios">{"".join(out)}</nav>'
 
 
 def _hidden_copies(token, scope, currency, years, selected, inputs):
@@ -202,20 +216,17 @@ def _hidden_copies(token, scope, currency, years, selected, inputs):
     return "".join(out)
 
 
-def _save_controls(selected_name, selected):
-    """Save as new (the only way to save) and, for a selected scenario, Delete. Associated with #scn-save by the
-    `form` attribute, so they work inside or outside the slider form."""
+def _save_controls():
+    """Save as new: the only way to save. Associated with #scn-save by the `form` attribute."""
     f = f'form="{FORM_ID}"'
-    delete = (f'<button {f} name="action" value="delete" class="scn-delete" '
-              f'title="Delete this saved scenario">🗑️ Delete “{escape(selected_name)}”</button>' if selected else "")
     return (f'<div class="scn-savebar"><input {f} type="text" name="name" maxlength="{scenarios_store.NAME_MAX}" '
             f'placeholder="Name this plan…" aria-label="Name for a new saved scenario" autocomplete="off">'
-            f'<button {f} name="action" value="save_as" class="scn-save">💾 Save as new</button>{delete}</div>')
+            f'<button {f} name="action" value="save_as" class="scn-save">💾 Save as new</button></div>')
 
 
 def _manage(selected, selected_name):
     if not selected:
-        return '<p class="scn-note">Select a saved scenario above to rename it. Delete is next to “Save as new”.</p>'
+        return '<p class="scn-note">Select a saved scenario above to rename it. Remove one with the ✕ on its pill.</p>'
     f = f'form="{FORM_ID}"'
     return (f'<div class="scn-manage"><input {f} type="text" name="new_name" maxlength="{scenarios_store.NAME_MAX}" '
             f'value="{escape(selected_name)}" aria-label="New name for this scenario" autocomplete="off">'
@@ -357,7 +368,7 @@ def build(db, scope, currency, params, *, token, section_for, places, today, sug
         f'<section class="history nw-proj scn" id="scn" data-symbol="{escape(SYMBOLS.get(currency, currency + " "))}" '
         'aria-labelledby="scn-heading">'
         '<h2 id="scn-heading" class="sr">Scenarios: wedding, house and children</h2>'
-        '<div class="scn-top">' + _pills(scope, listing, selected, years) + _save_controls(selected_name, selected) + '</div>'
+        '<div class="scn-top">' + _pills(scope, listing, selected, years, token, currency) + _save_controls() + '</div>'
         + f'<form method="get" action="/" class="scn-form" id="scn-form">{hidden_form}'
           f'<div id="scn-out" aria-live="polite">{out}</div>'
           f'<details class="stack-fold scn-events-fold" open><summary>🎛️ Wedding, house and children</summary>{front}</details>'
@@ -403,7 +414,9 @@ def post(db_path, data, people):
                 return 303, "", url(scope, years=years, scenario=selected, inputs=inputs)
             if action == "delete" and selected:
                 scenarios_store.delete(db, selected, view, currency)
-                return 303, "", url(scope, years=years, inputs=inputs)
+                keep = scenario_id_of({"scenario": data.get("keep", "")})
+                keep = keep if keep and keep != selected else None
+                return 303, "", url(scope, years=years, scenario=keep)
         except scenarios_store.Refused as exc:
             return 303, "", url(scope, years=years, scenario=selected, inputs=inputs, error=exc.code)
     return 422, "Unknown action.", None

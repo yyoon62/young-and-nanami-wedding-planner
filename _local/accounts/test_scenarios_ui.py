@@ -176,11 +176,11 @@ class Saving(Base):
         _, _, body = self.get(f"chart=scenarios&scenario={sid}")
         self.assertRegex(body, r'name="wed" min="[\d.]+" max="[\d.]+" step="[\d.]+" value="95000"')
         self.assertIn('aria-current="page">Plan B</a>', body)
-        self.assertIn("Delete “Plan B”", body)
+        self.assertIn('aria-label="Delete Plan B"', body)
 
-    def test_save_as_new_is_the_only_save_and_delete_shows_only_for_a_selected_scenario(self):
+    def test_save_as_new_is_the_only_save_and_every_saved_pill_has_its_own_x(self):
         _, _, none = self.get("chart=scenarios")
-        self.assertNotIn("🗑️ Delete", none)
+        self.assertNotIn("🗑️", none)
         self.assertNotIn("unsaved", none)
         fetch(self.srv, "/scenarios", self.form(action="save_as", name="Plan B"))
         sid = self.rows("SELECT id FROM scenarios WHERE name='Plan B'")[0][0]
@@ -205,9 +205,12 @@ class Saving(Base):
         sid = self.rows("SELECT id FROM scenarios WHERE name='Plan B'")[0][0]
         fetch(self.srv, "/scenarios", self.form(action="rename", scenario=str(sid), new_name="Plan C"))
         self.assertEqual(self.rows(f"SELECT name FROM scenarios WHERE id={sid}"), [("Plan C",)])
-        status, headers, _ = fetch(self.srv, "/scenarios", self.form(action="delete", scenario=str(sid)))
+        fetch(self.srv, "/scenarios", self.form(action="save_as", name="Plan D"))
+        other = self.rows("SELECT id FROM scenarios WHERE name = 'Plan D'")[0][0]
+        status, headers, _ = fetch(self.srv, "/scenarios", self.form(action="delete", scenario=str(sid), keep=str(other)))
         self.assertEqual(status, 303)
         self.assertEqual(self.rows(f"SELECT COUNT(*) FROM scenarios WHERE id={sid}"), [(0,)])
+        self.assertIn(f"scenario={other}", headers["Location"])             # the pill you were on stays selected
 
     def test_a_write_without_the_page_token_is_refused(self):
         from http.client import HTTPConnection
