@@ -346,6 +346,92 @@ class Plans(Base):
         self.assertEqual(pi_health.buckets_short(self.path), 0)
 
 
+class Transfers(Base):
+    """L34 B3: plans credited when the transfer lands in the account (bank feed)."""
+
+    def setUp(self):
+        super().setUp()
+        from tx_fixture import cover
+        with closing(sqlite3.connect(self.path)) as db:
+            with db:
+                db.execute("INSERT INTO source_links (source,local,stamp,sign,snapshot,status) VALUES (?,?,0,1,'','ok')",
+                           ("fictional-joint-sav", self.ids["joint-sav"]))
+            cover(db, "2026-08-01", "2027-06-01")
+
+    def deposit(self, day, amount, text="TRANSFER FROM CHECKING"):
+        from tx_fixture import put_row
+        with closing(sqlite3.connect(self.path)) as db:
+            put_row(db, self.ids["joint-sav"], "fictional-joint-sav", "USD", day, amount, text)
+
+    def credit(self, day):
+        with closing(sqlite3.connect(self.path)) as db, db:
+            return store.credit_due(db, day)
+
+    def plan_rows(self, bucket):
+        return self.rows("SELECT at, amount, plan_month, note FROM bucket_moves WHERE bucket_id=? AND plan_month != '' "
+                         "ORDER BY plan_month", (bucket,))
+
+    def two(self):
+        self.create(name="House", monthly="500", credit_by="transfer")
+        self.create(name="TV", emoji="📺", target="1500", monthly="100", credit_by="transfer")
+        return self.bucket_ids()
+
+    def test_one_deposit_pays_both_plans_on_its_day_and_never_twice(self):
+        house, tv = self.two()
+        self.deposit("2026-11-20", "600.00")                       # November: before the plans start
+        self.deposit("2026-12-03", "600.00")
+        self.assertEqual(self.credit(date(2026, 12, 4)), 2)
+        self.assertEqual(self.credit(date(2026, 12, 20)), 0)
+        self.assertEqual(self.plan_rows(house), [("2026-12-03", "500.00", "2026-12", "💸 Monthly plan · Dec 2026 · transfer")])
+        self.assertEqual(self.plan_rows(tv), [("2026-12-03", "100.00", "2026-12", "💸 Monthly plan · Dec 2026 · transfer")])
+
+    def test_short_month_waits_then_is_marked_missed_after_the_grace(self):
+        house, tv = self.two()
+        self.deposit("2027-01-05", "500.00")                       # enough for House only
+        self.assertEqual(self.credit(date(2027, 1, 10)), 1)         # also closes December: both missed
+        self.assertEqual([r[1] for r in self.plan_rows(tv)], ["0"])  # Dec missed
+        self.assertEqual(self.credit(date(2027, 2, 5)), 0)          # January still in its grace days
+        self.assertEqual(len(self.plan_rows(tv)), 1)
+        self.credit(date(2027, 2, 6))
+        self.assertEqual(self.plan_rows(tv)[-1][1:], ("0", "2027-01", "⚠️ No transfer seen · Jan 2027"))
+        body = self.get()
+        self.assertIn("⚠️ No $100 transfer into Joint Savings seen in Jan 2027: nothing was added.", body)
+        self.assertIn("🏦 when the transfer lands", body)
+        self.assertIn("<strong>$500</strong> / $80,000", body)        # misses add nothing
+
+    def test_deposits_add_up_and_the_credit_is_dated_when_they_cover_it(self):
+        house, tv = self.two()
+        self.deposit("2026-12-02", "300.00")
+        self.deposit("2026-12-09", "40.00")
+        self.deposit("2026-12-15", "300.00")
+        self.deposit("2026-12-16", "-900.00", "WITHDRAWAL")          # money out never counts
+        self.assertEqual(self.credit(date(2026, 12, 20)), 2)
+        self.assertEqual(self.plan_rows(house)[0][0], "2026-12-15")  # 300 + 40 + 300 >= 500
+        self.assertEqual(self.plan_rows(tv)[0][0], "2026-12-15")     # >= 600
+
+    def test_calendar_plans_ignore_deposits(self):
+        self.create(monthly="500")
+        bid, = self.bucket_ids()
+        self.deposit("2026-12-03", "5000.00")
+        self.credit(date(2026, 12, 4))
+        self.assertEqual([r[:3] for r in self.plan_rows(bid)], [("2026-12-01", "500.00", "2026-12")])
+
+    def test_no_feed_waits_and_never_records_a_miss(self):
+        house, tv = self.two()
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("DELETE FROM transaction_coverage WHERE account_id=?", (self.ids["joint-sav"],))
+        self.assertEqual(self.credit(date(2027, 3, 1)), 0)
+        self.assertEqual(self.plan_rows(house), [])
+        self.assertIn("has no bank feed yet, so no transfer can be seen: the plan waits.", self.get())
+
+    def test_transfer_credit_needs_a_feed(self):
+        location = self.create(name="Car", account=str(self.ids["cedar-sav"]), monthly="200", credit_by="transfer")
+        self.assertEqual(self.error_of(location), "feed")
+        self.assertEqual(self.bucket_ids(), [])
+        self.create(name="Car", account=str(self.ids["cedar-sav"]), credit_by="transfer")   # no plan: stored as calendar
+        self.assertEqual(self.rows("SELECT credit_by FROM buckets"), [("calendar",)])
+
+
 def pi_health_facts():
     return dict(now=1_800_000_000, uptime=None, load=None, temp=None, disk_pct=10, disk_gb=128, mem_pct=None,
                 dashboard=True, units={}, failed=[], backup_age=3600, backup_bytes=2048, backup_checks={},

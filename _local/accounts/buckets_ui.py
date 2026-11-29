@@ -32,6 +32,8 @@ ERRORS = {"name": "Give the bucket a short name (up to 40 characters).",
           "amount": "Type an amount above zero, like 250.",
           "month": "Pick a month for the goal, or leave it empty.",
           "monthly": "The monthly amount must be like 500, or empty.",
+          "credit_by": "Pick how the plan is credited.",
+          "feed": "That account has no bank feed, so a transfer cannot be seen: credit on the 1st instead.",
           "mode": "Pick how the bucket is filled.",
           "account": "Pick the account this money sits in (an account in this currency).",
           "whole": "That account is used whole by one bucket or shared by several, not both.",
@@ -42,7 +44,7 @@ ERRORS = {"name": "Give the bucket a short name (up to 40 characters).",
           "gone": "That bucket no longer exists."}
 LEVELS = {"good": ("🟢", "On track"), "behind": ("🟡", "Behind"), "far": ("🔴", "Way behind"),
           "late": ("🔴", "Past due"), "done": ("✅", "Funded"), "nodate": ("⚪", "No date")}
-NEW_FIELDS = ("name", "emoji", "target", "month", "monthly", "owner", "mode", "account", "start")
+NEW_FIELDS = ("name", "emoji", "target", "month", "monthly", "credit_by", "owner", "mode", "account", "start")
 
 
 def default_currency(currencies):
@@ -65,6 +67,7 @@ class Account:
     whole: dict | None = None        # the bucket that uses this account whole
     planned: Decimal = ZERO          # running monthly plans drawn from it
     short: tuple | None = None       # (planned, grew a month) when its real growth is below its plans
+    feed: bool = False               # has a bank transaction feed (B3: transfers can be matched)
 
     @property
     def free(self):
@@ -135,6 +138,8 @@ def gather(db, view, currency, *, today, section_for, places):
         visible = not excluded and (view == "Household" or owner in (view, "Joint"))
         accounts[aid] = Account(aid, nick or inst, kind, Decimal(bal), asof, owner, bool(excluded),
                                 SECTION_BUCKET.get(section_for(kind)) in ("cash", "hysa"), visible)
+    for a in accounts.values():
+        a.feed = store.has_feed(db, a.id)
     ledger = store.ledger_totals(db)
     buckets = store.all_buckets(db, currency)
     for b in buckets:
@@ -147,6 +152,9 @@ def gather(db, view, currency, *, today, section_for, places):
                 acct.whole = b
     short = {aid: (planned, grew) for aid, planned, grew in store.plan_shortfalls(db, today)}
     for b in buckets:
+        last = db.execute("""SELECT amount, note FROM bucket_moves WHERE bucket_id=? AND plan_month != ''
+                             ORDER BY plan_month DESC LIMIT 1""", (b["id"],)).fetchone()
+        b["missed"] = last[1].split(" · ", 1)[1] if last and Decimal(last[0]) == 0 and " · " in last[1] else None
         b["level"], b["needed"] = _status(b, today)
         b["finish"] = _finish(b, today)
         acct = b["account"]
@@ -300,6 +308,8 @@ def _form_fields(state, people, values, bucket_id=None):
                     values.get("owner") or "Joint", label="Whose bucket")
     modes = _chips("mode", [("share", "🧩 Part of an account", ""), ("account", "🏦 A whole account", "")],
                    values.get("mode") or "share", label="How it is filled")
+    credits = _chips("credit_by", [("calendar", "📅 On the 1st", ""), ("transfer", "🏦 When the transfer lands", "")],
+                     values.get("credit_by") or "calendar", label="How the monthly amount is credited")
     return (f'<label class="bkt-field"><span>Name</span><input type="text" name="name" maxlength="{store.NAME_MAX}" '
             f'value="{escape(values.get("name", ""))}" required autocomplete="off"></label>'
             f'<div class="bkt-field"><span>Icon</span>{emojis}</div>'
@@ -312,6 +322,7 @@ def _form_fields(state, people, values, bucket_id=None):
             f'value="{escape(values.get("monthly", ""))}" placeholder="500" autocomplete="off"></label></div>'
             f'<div class="bkt-field"><span>Whose</span>{owners}</div>'
             f'<div class="bkt-field"><span>Filled from</span>{modes}</div>'
+            f'<div class="bkt-field"><span>💸 Monthly amount credited (part of an account only)</span>{credits}</div>'
             f'<div class="bkt-field"><span>Account</span>{_account_chips(state, values.get("account"), values.get("mode"), bucket_id)}</div>')
 
 
@@ -339,7 +350,7 @@ def _history(moves, c):
     if not moves:
         return '<p class="bkt-note">No money added yet.</p>'
     icons = {"add": "➕", "spend": "➖", "move": "↔️", "adjust": "✏️"}
-    rows = "".join(f'<li><span>{"💸" if plan else icons.get(kind, "")} {date.fromisoformat(at).strftime("%b %-d")}</span>'
+    rows = "".join(f'<li><span>{("⚠️" if Decimal(amount) == 0 else "💸") if plan else icons.get(kind, "")} {date.fromisoformat(at).strftime("%b %-d")}</span>'
                    f'<strong>{escape(fmt_exact(amount, c))}</strong><span class="bkt-mnote">{escape(note)}</span></li>'
                    for at, amount, kind, note, plan in moves)
     return f'<ul class="bkt-moves">{rows}</ul>'
@@ -370,7 +381,7 @@ def _drawer(db, scope, state, people, token, b, opened):
                      f'<time>{escape(acct.asof)}</time>.</p>' if acct else
                      '<p class="bkt-note">⚠️ Its account was removed: pick another one below.</p>')
     values = dict(name=b["name"], emoji=b["emoji"], target=format(Decimal(b["target"]), "f"), month=b["target_month"],
-                  monthly=format(Decimal(b["monthly"]), "f") if b["monthly"] else "",
+                  monthly=format(Decimal(b["monthly"]), "f") if b["monthly"] else "", credit_by=b["credit_by"],
                   owner=b["owner"], mode=b["mode"], account=str(b["account_id"] or ""))
     parts.append(f'<details class="bkt-edit"><summary>✏️ Edit</summary><form method="post" action="{PATH}" class="bkt-form">'
                  f'{h(action="edit")}{_form_fields(state, people, values, b["id"])}<button>💾 Save changes</button></form></details>')
@@ -415,8 +426,12 @@ def _card(db, scope, state, people, token, b, opened):
             if b["finish"] and b["target_month"] and b["finish"] > b["target_month"]:
                 late = store.months_between(date.fromisoformat(b["target_month"] + "-01"), b["finish"])
                 gap = f' · {late} month{"" if late == 1 else "s"} after your date'
-            nxt = (f' · next {_month_text(store.add_months(store.today_month(state.today), 1))[:3]} 1'
-                   if b["mode"] == "share" else " · follows the account")
+            if b["mode"] != "share":
+                nxt = " · follows the account"
+            elif b["credit_by"] == "transfer":
+                nxt = " · 🏦 when the transfer lands"
+            else:
+                nxt = f' · next {_month_text(store.add_months(store.today_month(state.today), 1))[:3]} 1'
             plan_line = f'<p class="bkt-plan">💸 {amount}/mo → done by {when}{gap}{nxt}</p>'
     warn = ""
     if b["over"] is not None:
@@ -424,6 +439,11 @@ def _card(db, scope, state, people, token, b, opened):
                 'claim (money was spent or moved).</p>')
     elif acct and acct.excluded:
         warn = '<p class="bkt-warn">⚠️ Its account is excluded from totals.</p>'
+    elif b["monthly"] and not b["paused"] and b["mode"] == "share" and b["credit_by"] == "transfer" and acct and not acct.feed:
+        warn = f'<p class="bkt-warn">⚠️ {escape(acct.label)} has no bank feed yet, so no transfer can be seen: the plan waits.</p>'
+    elif b["missed"] and b["monthly"] and not b["paused"]:
+        warn = (f'<p class="bkt-warn">⚠️ No {_money(Decimal(b["monthly"]), c)} transfer into '
+                f'{escape(acct.label) if acct else "its account"} seen in {escape(b["missed"])}: nothing was added.</p>')
     elif acct and acct.short and b["monthly"] and not b["paused"]:
         warn = (f'<p class="bkt-warn">⚠️ {escape(acct.label)} should grow {_money(acct.short[0], c)}/mo for its plans; '
                 f'it grew {_money(acct.short[1], c)} in the last month.</p>')
@@ -475,6 +495,9 @@ def info():
             '<li>💸 <strong>A month</strong>: on the 1st the dashboard adds that amount to a part-of-an-account bucket '
             '(it catches up if nobody opened it, never twice). Set up the matching transfer at your bank; ⚠️ shows when '
             'the account grows less than its plans. ⏸️ pauses; a whole-account plan only predicts the finish date.</li>'
+            '<li>🏦 <strong>When the transfer lands</strong> (accounts with a bank feed): each month the deposits into the '
+            'account pay its plans in turn; a bucket is credited the day they cover its amount. No deposit big enough by '
+            'the 5th of the next month: ⚠️ that month is marked missed and nothing is added.</li>'
             '<li><strong>Free cash</strong> = checking and savings in this view minus what buckets claim from them.</li>'
             '<li>Status: with a monthly plan, 🟢 if it finishes by the date, 🟡 if later but the plan covers at least half '
             'of what is needed a month, 🔴 below that. Without a plan it compares with an even path from the day you made '

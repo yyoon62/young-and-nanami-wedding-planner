@@ -70,12 +70,6 @@ def run(path, provider, *, hosted=False, transactions=False, out=print, err=prin
     if last is None or last < started - 60:
         return failed("daily sync failed: no account was refreshed. " + " ".join(notices), notify.NOTHING_REFRESHED)
     balance_notices = list(notices)          # what the Discord post counts; transaction wording stays out of it
-    try:                                      # L34 B2: monthly bucket plans land on the 1st even if nobody opens the page
-        with closing(sqlite3.connect(path)) as db, db:
-            db.execute("BEGIN IMMEDIATE")
-            buckets_store.credit_due(db, date.today())
-    except sqlite3.Error:
-        pass                                  # never fails the sync: the Buckets page credits them when it is opened
     if transactions:
         try:
             result = sync_transactions(batch, **({"now": now} if now is not None else {}))
@@ -87,6 +81,12 @@ def run(path, provider, *, hosted=False, transactions=False, out=print, err=prin
         tail = "caught up" if result.caught_up else "more history is available; the next run continues"
         notices += [f"Transactions: {result.windows} window(s), {tail}.", *result.warnings,
                     *classify_after_sync(path, hosted=False)]
+    try:                                      # L34: monthly bucket plans (on the 1st, or from the transfers just synced)
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            buckets_store.credit_due(db, date.today())
+    except sqlite3.Error:
+        pass                                  # never fails the sync: the Buckets page credits them when it is opened
     out(" ".join(notices))
     notify.report_sync(config, "scheduled", True, notices=balance_notices, db_path=path)
     return 0

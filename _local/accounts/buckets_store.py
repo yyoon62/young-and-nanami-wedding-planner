@@ -6,6 +6,12 @@ is unique per bucket). The plan starts the month after it is set; a paused, arch
 credited (a whole account's plan only feeds the projected date). Nothing moves at the bank: `plan_shortfalls` compares
 each account's real growth (balance history) with the plans drawn from it.
 
+Credit from the real transfer (L34 B3): a plan can instead be credited "when the transfer lands". Each month, the
+deposits posted into the bucket's account (bank feed, posted only) form a pool; the account's transfer-credited buckets
+take their monthly amount from it in bucket order (whole amounts only, dated the day the pool covered them). A month
+with too little closes GRACE_DAYS into the next month and is recorded as a zero "⚠️ no transfer seen" entry, which
+the card shows. An account without a bank feed waits (nothing credited, nothing missed).
+
 Two ways to fill a bucket:
   * mode 'account': a whole account IS the bucket (a 529, a "House" savings account); its balance is the account's
     live balance, so the daily sync keeps it current;
@@ -20,6 +26,7 @@ in place, flagged on the tab, and the export can copy tables in any order.
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 import re
+import sqlite3
 
 NAME_MAX = 40
 NOTE_MAX = 80
@@ -27,6 +34,9 @@ LIMIT = 48                     # active + archived buckets per currency: cards, 
 MAX_AMOUNT = Decimal("1e12")
 CATCH_UP = 24                  # months credited at most in one run (a dashboard switched off for years stays sane)
 PLAN_NOTE = "💸 Monthly plan"
+MISS_NOTE = "⚠️ No transfer seen"
+GRACE_DAYS = 5                 # a month's transfer may post a few days late
+CREDIT_BY = ("calendar", "transfer")
 MODES = ("share", "account")
 KINDS = ("add", "spend", "move", "adjust")
 EMOJIS = ("🪣", "🏠", "💍", "🎓", "📺", "🚗", "✈️", "🛟", "👶", "🎁", "💻", "🐶", "🏥", "🛋️")
@@ -58,7 +68,7 @@ def install(db):
     db.execute("CREATE INDEX IF NOT EXISTS bucket_moves_bucket ON bucket_moves(bucket_id)")
     have = {r[1] for r in db.execute("PRAGMA table_info(buckets)")}
     for column in ("monthly TEXT NOT NULL DEFAULT ''", "paused INTEGER NOT NULL DEFAULT 0",
-                   "credited_through TEXT NOT NULL DEFAULT ''"):
+                   "credited_through TEXT NOT NULL DEFAULT ''", "credit_by TEXT NOT NULL DEFAULT 'calendar'"):
         if column.split()[0] not in have:
             db.execute(f"ALTER TABLE buckets ADD COLUMN {column}")
     if "plan_month" not in {r[1] for r in db.execute("PRAGMA table_info(bucket_moves)")}:
@@ -122,9 +132,9 @@ def months_between(start, end_month):
 # ---------------------------------------------------------------- reading
 def all_buckets(db, currency=None):
     sql = """SELECT id, name, emoji, owner, currency, target, target_month, mode, account_id, archived, created_at,
-             monthly, paused, credited_through FROM buckets""" + (" WHERE currency=?" if currency else "") + " ORDER BY archived, target_month = '', target_month, lower(name), id"
+             monthly, paused, credited_through, credit_by FROM buckets""" + (" WHERE currency=?" if currency else "") + " ORDER BY archived, target_month = '', target_month, lower(name), id"
     keys = ("id", "name", "emoji", "owner", "currency", "target", "target_month", "mode", "account_id", "archived",
-            "created_at", "monthly", "paused", "credited_through")
+            "created_at", "monthly", "paused", "credited_through", "credit_by")
     return [dict(zip(keys, row)) for row in db.execute(sql, (currency,) if currency else ())]
 
 
@@ -185,8 +195,15 @@ def _fields(db, data, people, places, currency, *, bucket_id=None):
     _check_account(db, account_id, mode, currency, bucket_id=bucket_id)
     raw = (data.get("monthly") or "").strip()
     monthly = str(clean_amount(raw, places, "monthly")) if raw and raw not in ("0", "0.00") else ""
+    credit_by = data.get("credit_by") or "calendar"
+    if credit_by not in CREDIT_BY:
+        raise Refused("Pick how the plan is credited.", "credit_by")
+    if mode != "share" or not monthly:
+        credit_by = "calendar"            # a whole account follows its balance; no plan, nothing to credit
+    elif credit_by == "transfer" and not has_feed(db, account_id):
+        raise Refused("That account has no bank feed, so a transfer cannot be seen; credit on the 1st instead.", "feed")
     return dict(name=name, emoji=emoji, owner=owner, target=str(target), target_month=month, mode=mode,
-                account_id=account_id, monthly=monthly)
+                account_id=account_id, monthly=monthly, credit_by=credit_by)
 
 
 def create(db, data, people, places, currency, today):
@@ -197,9 +214,9 @@ def create(db, data, people, places, currency, today):
     start = clean_amount(start, places, "start", allow_zero=True) if start and f["mode"] == "share" else Decimal(0)
     now = _now()
     bucket_id = db.execute("""INSERT INTO buckets (name, emoji, owner, currency, target, target_month, mode, account_id,
-        archived, created_at, updated_at, monthly, credited_through) VALUES (?,?,?,?,?,?,?,?,0,?,?,?,?)""",
+        archived, created_at, updated_at, monthly, credited_through, credit_by) VALUES (?,?,?,?,?,?,?,?,0,?,?,?,?,?)""",
                            (f["name"], f["emoji"], f["owner"], currency, f["target"], f["target_month"], f["mode"],
-                            f["account_id"], now, now, f["monthly"], today_month(today))).lastrowid
+                            f["account_id"], now, now, f["monthly"], today_month(today), f["credit_by"])).lastrowid
     if start:
         _move(db, bucket_id, start, "add", "Already set aside", today)
     return bucket_id
@@ -214,9 +231,9 @@ def edit(db, bucket_id, data, people, places, currency, today):
     restart = (f["monthly"] and not bucket["monthly"]) or (f["mode"] == "share" and bucket["mode"] != "share")
     through = today_month(today) if restart else bucket["credited_through"] or today_month(today)
     db.execute("""UPDATE buckets SET name=?, emoji=?, owner=?, target=?, target_month=?, mode=?, account_id=?, monthly=?,
-                  credited_through=?, updated_at=? WHERE id=?""",
+                  credited_through=?, credit_by=?, updated_at=? WHERE id=?""",
                (f["name"], f["emoji"], f["owner"], f["target"], f["target_month"], f["mode"], f["account_id"],
-                f["monthly"], through, _now(), bucket_id))
+                f["monthly"], through, f["credit_by"], _now(), bucket_id))
 
 
 def _move(db, bucket_id, amount, kind, note, today, plan_month=""):
@@ -290,7 +307,7 @@ def credit_due(db, today):
     including this month, dated the 1st. Idempotent (credited_through + the unique plan_month). Returns rows added."""
     now, added = today_month(today), 0
     rows = db.execute("""SELECT id, monthly, credited_through FROM buckets
-                         WHERE archived=0 AND paused=0 AND mode='share' AND monthly != ''""").fetchall()
+                         WHERE archived=0 AND paused=0 AND mode='share' AND monthly != '' AND credit_by='calendar'""").fetchall()
     for bucket_id, monthly, through in rows:
         start = add_months(through, 1) if through else now
         months = max(0, months_between(date.fromisoformat(start + "-01"), now) + 1)
@@ -304,6 +321,76 @@ def credit_due(db, today):
             added += cur.rowcount
         if months:
             db.execute("UPDATE buckets SET credited_through=? WHERE id=?", (now, bucket_id))
+    return added + _credit_transfers(db, today)
+
+
+def has_feed(db, account_id):
+    """The account has a bank transaction feed (it has been fetched at least once)."""
+    try:
+        return bool(db.execute("SELECT 1 FROM transaction_coverage WHERE account_id=? LIMIT 1", (account_id,)).fetchone())
+    except sqlite3.OperationalError:
+        return False
+
+
+def _deposits(db, account_id, month):
+    nxt = add_months(month, 1)
+    return [(day, Decimal(amount)) for day, amount in db.execute(
+        """SELECT posted_date, amount FROM account_transactions WHERE account_id=? AND pending=0
+           AND posted_date >= ? AND posted_date < ? ORDER BY posted_date, row_id""",
+        (account_id, month + "-01", nxt + "-01")) if Decimal(amount) > 0]
+
+
+def _credit_transfers(db, today):
+    """B3: credit transfer-credited plans from the deposits posted into their account, month by month."""
+    rows = db.execute("""SELECT id, name, monthly, credited_through, account_id FROM buckets
+                         WHERE archived=0 AND paused=0 AND mode='share' AND monthly != '' AND credit_by='transfer'
+                         ORDER BY id""").fetchall()
+    by_account = {}
+    for bucket_id, name, monthly, through, account_id in rows:
+        by_account.setdefault(account_id, []).append(dict(id=bucket_id, monthly=Decimal(monthly),
+                                                          through=through or today_month(today)))
+    now, added = today_month(today), 0
+    for account_id, buckets in by_account.items():
+        if not has_feed(db, account_id):
+            continue                          # no feed: wait, never record a miss we could not have seen
+        first = min(add_months(b["through"], 1) for b in buckets)
+        span = max(0, months_between(date.fromisoformat(first + "-01"), now) + 1)
+        blocked = set()
+        for i in range(max(0, span - CATCH_UP), span):
+            month = add_months(first, i)
+            closes = date.fromisoformat(add_months(month, 1) + "-01").toordinal() + GRACE_DAYS
+            closed = today.toordinal() >= closes
+            deposits = _deposits(db, account_id, month)
+            ids = [b["id"] for b in buckets]
+            taken = sum((Decimal(a) for (a,) in db.execute(
+                f"""SELECT amount FROM bucket_moves WHERE plan_month=? AND bucket_id IN ({",".join("?" * len(ids))})""",
+                (month, *ids))), Decimal(0))
+            label = date.fromisoformat(month + "-01").strftime("%b %Y")
+            for b in buckets:
+                if b["id"] in blocked or b["through"] >= month:
+                    continue
+                need = taken + b["monthly"]
+                running, when = Decimal(0), None
+                for day, amount in deposits:
+                    running += amount
+                    if running >= need:
+                        when = day
+                        break
+                if when:
+                    cur = db.execute("""INSERT OR IGNORE INTO bucket_moves (bucket_id, at, amount, kind, note, created_at,
+                                        plan_month) VALUES (?,?,?,'add',?,?,?)""",
+                                     (b["id"], when, str(b["monthly"]), f"{PLAN_NOTE} · {label} · transfer", _now(), month))
+                    added += cur.rowcount
+                    taken = need
+                elif closed:
+                    db.execute("""INSERT OR IGNORE INTO bucket_moves (bucket_id, at, amount, kind, note, created_at,
+                                  plan_month) VALUES (?,?,'0','adjust',?,?,?)""",
+                               (b["id"], add_months(month, 1) + "-01", f"{MISS_NOTE} · {label}", _now(), month))
+                else:
+                    blocked.add(b["id"])      # this month is still open: try again on the next run
+                    continue
+                b["through"] = month
+                db.execute("UPDATE buckets SET credited_through=? WHERE id=?", (month, b["id"]))
     return added
 
 
