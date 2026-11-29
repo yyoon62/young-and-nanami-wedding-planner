@@ -105,8 +105,8 @@ class Page(Base):
     def test_needed_a_month_against_projection_saving(self):
         self.create(target="19000", month="2027-11")      # 12 months from Nov 2026, nothing yet
         body = self.get()
-        self.assertIn("<small>📆 Needed a month</small><strong>$1,583</strong>", body)
-        self.assertIn("of $1,800/mo you save (Projection)", body)   # 5,200 - 3,400 in the fixture
+        self.assertIn("<small>💸 Planned a month</small><strong>$0</strong>", body)
+        self.assertIn("needed $1,583 · you save $1,800", body)   # 5,200 - 3,400 in the fixture
 
     def test_owner_view_filters_buckets_joint_counts_once(self):
         self.create(name="Young laptop", emoji="💻", owner="Young", account=str(self.ids["young-chk"]), target="2000")
@@ -233,6 +233,125 @@ class Guards(Base):
         self.assertEqual(self.rows("SELECT COUNT(*) FROM buckets"), [(0,)])
 
 
+class Plans(Base):
+    """L34 B2: $X a month, credited on the 1st."""
+
+    def db(self):
+        return closing(sqlite3.connect(self.path))
+
+    def credit(self, day):
+        with self.db() as db, db:
+            return store.credit_due(db, day)
+
+    def plan_rows(self):
+        return self.rows("SELECT at, amount, plan_month FROM bucket_moves WHERE plan_month != '' ORDER BY at")
+
+    def test_credits_on_the_first_from_next_month_catch_up_and_never_twice(self):
+        self.create(monthly="500")
+        bid, = self.bucket_ids()
+        self.assertEqual(self.rows("SELECT monthly, credited_through FROM buckets"), [("500.00", "2026-11")])
+        self.assertEqual(self.credit(date(2026, 11, 30)), 0)              # the month it was set: nothing
+        self.assertEqual(self.credit(date(2026, 12, 1)), 1)
+        self.assertEqual(self.credit(date(2026, 12, 20)), 0)              # never twice
+        self.assertEqual(self.credit(date(2027, 3, 10)), 3)               # Jan, Feb, Mar caught up
+        self.assertEqual(self.plan_rows(), [("2026-12-01", "500.00", "2026-12"), ("2027-01-01", "500.00", "2027-01"),
+                                            ("2027-02-01", "500.00", "2027-02"), ("2027-03-01", "500.00", "2027-03")])
+        self.assertEqual(self.rows("SELECT note FROM bucket_moves WHERE plan_month='2027-01'"), [("💸 Monthly plan · Jan 2027",)])
+        with self.db() as db, db:                                          # the unique index refuses a duplicate month
+            db.execute("UPDATE buckets SET credited_through='2026-11'")
+            self.assertEqual(store.credit_due(db, date(2027, 3, 10)), 0)
+
+    def test_catch_up_is_capped(self):
+        self.create(monthly="10")
+        self.assertEqual(self.credit(date(2030, 1, 1)), store.CATCH_UP)
+        self.assertEqual(self.credit(date(2030, 2, 1)), 1)
+
+    def test_pause_skips_months_and_resume_starts_next_month(self):
+        self.create(monthly="500")
+        bid, = self.bucket_ids()
+        self.credit(date(2026, 12, 1))
+        with self.db() as db, db:
+            store.set_paused(db, bid, "USD", True, date(2026, 12, 15))
+        self.assertEqual(self.credit(date(2027, 3, 1)), 0)
+        with self.db() as db, db:
+            store.set_paused(db, bid, "USD", False, date(2027, 3, 2))
+        self.assertEqual(self.credit(date(2027, 3, 20)), 0)               # March was paused: not caught up
+        self.assertEqual(self.credit(date(2027, 4, 1)), 1)
+
+    def test_done_buckets_are_not_credited_and_restore_does_not_backfill(self):
+        self.create(monthly="500")
+        bid, = self.bucket_ids()
+        with self.db() as db, db:
+            store.set_archived(db, bid, "USD", True, date(2026, 12, 15))
+        self.assertEqual(self.credit(date(2027, 2, 1)), 0)
+        with self.db() as db, db:
+            store.set_archived(db, bid, "USD", False, date(2027, 2, 2))
+        self.assertEqual(self.credit(date(2027, 2, 28)), 0)
+        self.assertEqual(self.credit(date(2027, 3, 1)), 1)
+
+    def test_whole_account_plan_only_predicts(self):
+        self.create(mode="account", account=str(self.ids["cedar-sav"]), target="10000", month="2027-06", monthly="400")
+        self.assertEqual(self.credit(date(2027, 1, 1)), 0)
+        body = self.get()
+        # 2,400 left at 400 a month: 6 credits from December -> May 2027, before the June date
+        self.assertIn("💸 $400/mo → done by May 2027 · follows the account", body)
+        self.assertIn("🟢 On track", body)
+
+    def test_adding_a_plan_by_edit_starts_next_month(self):
+        self.create()
+        bid, = self.bucket_ids()
+        with self.db() as db, db:
+            db.execute("UPDATE buckets SET credited_through='2025-01'")    # a B1 bucket from long ago
+        self.post(action="edit", bucket=bid, name="House", emoji="🏠", target="80000", month="2028-06", monthly="1,000",
+                  owner="Joint", mode="share", account=str(self.ids["joint-sav"]))
+        self.assertEqual(self.rows("SELECT monthly, credited_through FROM buckets"), [("1000.00", "2026-11")])
+        self.assertEqual(self.credit(date(2026, 12, 1)), 1)
+
+    def test_page_plan_line_status_tile_and_pause_button(self):
+        self.create(target="12000", month="2027-11", monthly="500", start="1000")
+        body = self.get("open=1")
+        # 11,000 left at 500: 22 months from December -> Sep 2028, 10 months after the Nov 2027 date
+        self.assertIn("💸 $500/mo → done by Sep 2028 · 10 months after your date · next Dec 1", body)
+        self.assertIn("🟡 Behind", body)            # needs 917/mo; the 500 plan covers more than half of it
+        self.assertIn("<small>💸 Planned a month</small><strong>$500</strong>", body)
+        self.assertIn("⏸️ Pause the monthly plan", body)
+        self.post(action="pause", bucket=1)
+        body = self.get()
+        self.assertIn("⏸️ $500/mo plan paused", body)
+        self.assertIn("<small>💸 Planned a month</small><strong>$0</strong>", body)
+
+    def test_bad_monthly_is_refused(self):
+        location = self.create(monthly="lots")
+        self.assertEqual(self.error_of(location), "monthly")
+        self.assertIn("n_monthly=lots", location)
+
+    def test_account_growing_less_than_its_plans_is_flagged_and_counted_for_the_digest(self):
+        self.create(monthly="600")
+        with self.db() as db, db:
+            db.execute("UPDATE buckets SET credited_through='2026-10'")
+            store.credit_due(db, date(2026, 11, 1))                         # one credit: the plan is running
+            # Joint Savings: 15,000 now (2026-11-27); 14,850 thirty days earlier -> grew 152/month
+            db.execute("INSERT OR REPLACE INTO balance_history (account_id, asof, balance, currency, side) "
+                       "VALUES (?, '2026-10-28', '14850.00', 'USD', 'asset')", (self.ids["joint-sav"],))
+        body = self.get()
+        self.assertIn("⚠️ Joint Savings should grow $600/mo for its bucket plans; it grew $152 in the last month.", body)
+        import pi_health
+        self.assertEqual(pi_health.buckets_short(self.path), 1)
+        line = [l for l in pi_health.digest_text(dict(pi_health_facts(), buckets_short=1)).splitlines() if "🪣" in l]
+        self.assertEqual(line, ["• 🪣 1 account grew less than its bucket plans last month"])
+        with self.db() as db, db:
+            db.execute("UPDATE balance_history SET balance='14000.00' WHERE asof='2026-10-28' AND account_id=?",
+                       (self.ids["joint-sav"],))
+        self.assertNotIn("should grow", self.get())                        # grew 1,013: fine
+        self.assertEqual(pi_health.buckets_short(self.path), 0)
+
+
+def pi_health_facts():
+    return dict(now=1_800_000_000, uptime=None, load=None, temp=None, disk_pct=10, disk_gb=128, mem_pct=None,
+                dashboard=True, units={}, failed=[], backup_age=3600, backup_bytes=2048, backup_checks={},
+                rehearsal_age=3600, sync_age=3600, requests=2)
+
+
 class Status(unittest.TestCase):
     def b(self, have, target="12000", month="2027-11", created="2026-11-01"):
         return dict(target=target, balance=Decimal(have), target_month=month, created_at=created + "T00:00:00Z")
@@ -249,6 +368,30 @@ class Status(unittest.TestCase):
 
 
 class Migration(unittest.TestCase):
+    def test_b1_database_gains_plan_columns_and_keeps_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "b1.sqlite3"
+            init_db(path)
+            with closing(sqlite3.connect(path)) as db, db:
+                db.execute("DROP TABLE buckets")
+                db.execute("DROP TABLE bucket_moves")
+                db.execute("""CREATE TABLE buckets (id INTEGER PRIMARY KEY, name TEXT NOT NULL, emoji TEXT NOT NULL,
+                    owner TEXT NOT NULL, currency TEXT NOT NULL, target TEXT NOT NULL, target_month TEXT NOT NULL DEFAULT '',
+                    mode TEXT NOT NULL CHECK(mode IN ('share','account')), account_id INTEGER,
+                    archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""")
+                db.execute("""CREATE TABLE bucket_moves (id INTEGER PRIMARY KEY, bucket_id INTEGER NOT NULL, at TEXT NOT NULL,
+                    amount TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('add','spend','move','adjust')),
+                    note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)""")
+                db.execute("INSERT INTO buckets VALUES (1,'TV','📺','Joint','USD','1500.00','','share',1,0,'2026-11-01T00:00:00Z','x')")
+                db.execute("INSERT INTO bucket_moves VALUES (1,1,'2026-11-01','300.00','add','','x')")
+            init_db(path)
+            init_db(path)
+            with closing(sqlite3.connect(path)) as db:
+                self.assertEqual(db.execute("SELECT name, monthly, paused, credited_through FROM buckets").fetchall(),
+                                 [("TV", "", 0, "")])
+                self.assertEqual(db.execute("SELECT amount, plan_month FROM bucket_moves").fetchall(), [("300.00", "")])
+                self.assertEqual(store.credit_due(db, date(2027, 1, 1)), 0)      # no plan: nothing credited
+
     def test_install_twice_on_an_older_database(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "old.sqlite3"

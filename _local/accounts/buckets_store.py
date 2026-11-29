@@ -1,5 +1,11 @@
 """Buckets (L34): savings goals laid over the REAL accounts. No money moves and no new bank accounts.
 
+Monthly plans (L34 B2): a bucket can have "$X/month". For a part-of-an-account bucket the dashboard credits it on the
+1st of every month (dated the 1st, catching up missed months when it next runs, never twice: `bucket_moves.plan_month`
+is unique per bucket). The plan starts the month after it is set; a paused, archived or whole-account bucket is not
+credited (a whole account's plan only feeds the projected date). Nothing moves at the bank: `plan_shortfalls` compares
+each account's real growth (balance history) with the plans drawn from it.
+
 Two ways to fill a bucket:
   * mode 'account': a whole account IS the bucket (a 529, a "House" savings account); its balance is the account's
     live balance, so the daily sync keeps it current;
@@ -19,6 +25,8 @@ NAME_MAX = 40
 NOTE_MAX = 80
 LIMIT = 48                     # active + archived buckets per currency: cards, not a ledger app
 MAX_AMOUNT = Decimal("1e12")
+CATCH_UP = 24                  # months credited at most in one run (a dashboard switched off for years stays sane)
+PLAN_NOTE = "💸 Monthly plan"
 MODES = ("share", "account")
 KINDS = ("add", "spend", "move", "adjust")
 EMOJIS = ("🪣", "🏠", "💍", "🎓", "📺", "🚗", "✈️", "🛟", "👶", "🎁", "💻", "🐶", "🏥", "🛋️")
@@ -48,6 +56,15 @@ def install(db):
         kind TEXT NOT NULL CHECK(kind IN ('add','spend','move','adjust')), note TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL)""")
     db.execute("CREATE INDEX IF NOT EXISTS bucket_moves_bucket ON bucket_moves(bucket_id)")
+    have = {r[1] for r in db.execute("PRAGMA table_info(buckets)")}
+    for column in ("monthly TEXT NOT NULL DEFAULT ''", "paused INTEGER NOT NULL DEFAULT 0",
+                   "credited_through TEXT NOT NULL DEFAULT ''"):
+        if column.split()[0] not in have:
+            db.execute(f"ALTER TABLE buckets ADD COLUMN {column}")
+    if "plan_month" not in {r[1] for r in db.execute("PRAGMA table_info(bucket_moves)")}:
+        db.execute("ALTER TABLE bucket_moves ADD COLUMN plan_month TEXT NOT NULL DEFAULT ''")
+    db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS bucket_moves_plan ON bucket_moves(bucket_id, plan_month)
+                  WHERE plan_month != ''""")
 
 
 # ---------------------------------------------------------------- cleaning
@@ -90,6 +107,12 @@ def clean_month(raw, code="month"):
     return text
 
 
+def add_months(month, n):
+    y, m = map(int, month.split("-"))
+    y, m = divmod(y * 12 + m - 1 + n, 12)
+    return f"{y:04d}-{m + 1:02d}"
+
+
 def months_between(start, end_month):
     """Whole months from `start` (a date) to the month 'YYYY-MM' (same month = 0, last month = -1)."""
     y, m = map(int, end_month.split("-"))
@@ -98,10 +121,10 @@ def months_between(start, end_month):
 
 # ---------------------------------------------------------------- reading
 def all_buckets(db, currency=None):
-    sql = """SELECT id, name, emoji, owner, currency, target, target_month, mode, account_id, archived, created_at
-             FROM buckets""" + (" WHERE currency=?" if currency else "") + " ORDER BY archived, target_month = '', target_month, lower(name), id"
+    sql = """SELECT id, name, emoji, owner, currency, target, target_month, mode, account_id, archived, created_at,
+             monthly, paused, credited_through FROM buckets""" + (" WHERE currency=?" if currency else "") + " ORDER BY archived, target_month = '', target_month, lower(name), id"
     keys = ("id", "name", "emoji", "owner", "currency", "target", "target_month", "mode", "account_id", "archived",
-            "created_at")
+            "created_at", "monthly", "paused", "credited_through")
     return [dict(zip(keys, row)) for row in db.execute(sql, (currency,) if currency else ())]
 
 
@@ -113,7 +136,7 @@ def ledger_totals(db):
 
 
 def recent_moves(db, bucket_id, limit=6):
-    return db.execute("SELECT at, amount, kind, note FROM bucket_moves WHERE bucket_id=? ORDER BY at DESC, id DESC LIMIT ?",
+    return db.execute("SELECT at, amount, kind, note, plan_month FROM bucket_moves WHERE bucket_id=? ORDER BY at DESC, id DESC LIMIT ?",
                       (bucket_id, limit)).fetchall()
 
 
@@ -160,8 +183,10 @@ def _fields(db, data, people, places, currency, *, bucket_id=None):
     except ValueError:
         account_id = 0
     _check_account(db, account_id, mode, currency, bucket_id=bucket_id)
+    raw = (data.get("monthly") or "").strip()
+    monthly = str(clean_amount(raw, places, "monthly")) if raw and raw not in ("0", "0.00") else ""
     return dict(name=name, emoji=emoji, owner=owner, target=str(target), target_month=month, mode=mode,
-                account_id=account_id)
+                account_id=account_id, monthly=monthly)
 
 
 def create(db, data, people, places, currency, today):
@@ -172,27 +197,31 @@ def create(db, data, people, places, currency, today):
     start = clean_amount(start, places, "start", allow_zero=True) if start and f["mode"] == "share" else Decimal(0)
     now = _now()
     bucket_id = db.execute("""INSERT INTO buckets (name, emoji, owner, currency, target, target_month, mode, account_id,
-        archived, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,0,?,?)""",
+        archived, created_at, updated_at, monthly, credited_through) VALUES (?,?,?,?,?,?,?,?,0,?,?,?,?)""",
                            (f["name"], f["emoji"], f["owner"], currency, f["target"], f["target_month"], f["mode"],
-                            f["account_id"], now, now)).lastrowid
+                            f["account_id"], now, now, f["monthly"], today_month(today))).lastrowid
     if start:
         _move(db, bucket_id, start, "add", "Already set aside", today)
     return bucket_id
 
 
-def edit(db, bucket_id, data, people, places, currency):
+def edit(db, bucket_id, data, people, places, currency, today):
     bucket = get(db, bucket_id)
     if bucket is None or bucket["currency"] != currency:
         raise Refused("That bucket no longer exists.", "gone")
     f = _fields(db, data, people, places, currency, bucket_id=bucket_id)
-    db.execute("""UPDATE buckets SET name=?, emoji=?, owner=?, target=?, target_month=?, mode=?, account_id=?, updated_at=?
-                  WHERE id=?""", (f["name"], f["emoji"], f["owner"], f["target"], f["target_month"], f["mode"],
-                                   f["account_id"], _now(), bucket_id))
+    # A plan that starts (or switches to part-of-an-account) counts from next month, never backwards.
+    restart = (f["monthly"] and not bucket["monthly"]) or (f["mode"] == "share" and bucket["mode"] != "share")
+    through = today_month(today) if restart else bucket["credited_through"] or today_month(today)
+    db.execute("""UPDATE buckets SET name=?, emoji=?, owner=?, target=?, target_month=?, mode=?, account_id=?, monthly=?,
+                  credited_through=?, updated_at=? WHERE id=?""",
+               (f["name"], f["emoji"], f["owner"], f["target"], f["target_month"], f["mode"], f["account_id"],
+                f["monthly"], through, _now(), bucket_id))
 
 
-def _move(db, bucket_id, amount, kind, note, today):
-    db.execute("INSERT INTO bucket_moves (bucket_id, at, amount, kind, note, created_at) VALUES (?,?,?,?,?,?)",
-               (bucket_id, today.isoformat(), str(amount), kind, note, _now()))
+def _move(db, bucket_id, amount, kind, note, today, plan_month=""):
+    db.execute("INSERT INTO bucket_moves (bucket_id, at, amount, kind, note, created_at, plan_month) VALUES (?,?,?,?,?,?,?)",
+               (bucket_id, today.isoformat(), str(amount), kind, note, _now(), plan_month))
 
 
 def _active_share(db, bucket_id, currency):
@@ -235,14 +264,83 @@ def move(db, bucket_id, raw_target, raw_amount, places, currency, today):
     _move(db, target_id, amount, "move", f"from {source['emoji']} {source['name']}"[:NOTE_MAX], today)
 
 
-def set_archived(db, bucket_id, currency, archived):
+def set_archived(db, bucket_id, currency, archived, today):
     bucket = get(db, bucket_id)
     if bucket is None or bucket["currency"] != currency:
         raise Refused("That bucket no longer exists.", "gone")
     if not archived and bucket["account_id"]:
         # Restoring must not break the whole/share rules that held while it was archived.
         _check_account(db, bucket["account_id"], bucket["mode"], currency, bucket_id=bucket_id)
-    db.execute("UPDATE buckets SET archived=?, updated_at=? WHERE id=?", (1 if archived else 0, _now(), bucket_id))
+    # Months spent in Done are never credited afterwards.
+    db.execute("UPDATE buckets SET archived=?, credited_through=?, updated_at=? WHERE id=?",
+               (1 if archived else 0, today_month(today), _now(), bucket_id))
+
+
+def set_paused(db, bucket_id, currency, paused, today):
+    """Pause skips months; resuming starts again next month (the paused months are not caught up)."""
+    bucket = get(db, bucket_id)
+    if bucket is None or bucket["currency"] != currency or bucket["archived"]:
+        raise Refused("That bucket no longer exists.", "gone")
+    db.execute("UPDATE buckets SET paused=?, credited_through=?, updated_at=? WHERE id=?",
+               (1 if paused else 0, today_month(today), _now(), bucket_id))
+
+
+def credit_due(db, today):
+    """Credit every active, unpaused part-of-an-account plan for each month since it was last credited, up to and
+    including this month, dated the 1st. Idempotent (credited_through + the unique plan_month). Returns rows added."""
+    now, added = today_month(today), 0
+    rows = db.execute("""SELECT id, monthly, credited_through FROM buckets
+                         WHERE archived=0 AND paused=0 AND mode='share' AND monthly != ''""").fetchall()
+    for bucket_id, monthly, through in rows:
+        start = add_months(through, 1) if through else now
+        months = max(0, months_between(date.fromisoformat(start + "-01"), now) + 1)
+        first = add_months(now, -min(months, CATCH_UP) + 1)
+        for i in range(min(months, CATCH_UP)):
+            month = add_months(first, i)
+            label = date.fromisoformat(month + "-01").strftime("%b %Y")
+            cur = db.execute("""INSERT OR IGNORE INTO bucket_moves (bucket_id, at, amount, kind, note, created_at, plan_month)
+                                VALUES (?,?,?,'add',?,?,?)""",
+                             (bucket_id, month + "-01", monthly, f"{PLAN_NOTE} · {label}", _now(), month))
+            added += cur.rowcount
+        if months:
+            db.execute("UPDATE buckets SET credited_through=? WHERE id=?", (now, bucket_id))
+    return added
+
+
+def plan_shortfalls(db, today, *, slack=Decimal("0.9")):
+    """[(account_id, planned a month, grew a month)] for accounts whose real growth over about the last month is below
+    what the running plans drawn from them expect. Only plans that have credited at least once count, and only accounts
+    with a balance about a month old to compare with. Growth is scaled to 30.4 days."""
+    plans = {}
+    for account_id, monthly, bucket_id, mode in db.execute(
+            """SELECT account_id, monthly, id, mode FROM buckets
+               WHERE archived=0 AND paused=0 AND monthly != '' AND account_id IS NOT NULL"""):
+        started = mode == "account" or db.execute(
+            "SELECT 1 FROM bucket_moves WHERE bucket_id=? AND plan_month != '' LIMIT 1", (bucket_id,)).fetchone()
+        if started:
+            plans[account_id] = plans.get(account_id, Decimal(0)) + Decimal(monthly)
+    out = []
+    for account_id, planned in sorted(plans.items()):
+        row = db.execute("SELECT balance, asof FROM accounts WHERE id=? AND side='asset'", (account_id,)).fetchone()
+        if row is None:
+            continue
+        latest_bal, latest = Decimal(row[0]), date.fromisoformat(row[1])
+        newest = db.execute("SELECT asof, balance FROM balance_history WHERE account_id=? ORDER BY asof DESC LIMIT 1",
+                            (account_id,)).fetchone()
+        if newest and date.fromisoformat(newest[0]) > latest:
+            latest, latest_bal = date.fromisoformat(newest[0]), Decimal(newest[1])
+        cutoff = date.fromordinal(latest.toordinal() - 28).isoformat()
+        base = db.execute("""SELECT asof, balance FROM balance_history WHERE account_id=? AND asof <= ?
+                             ORDER BY asof DESC LIMIT 1""", (account_id, cutoff)).fetchone()
+        if base is None:
+            continue
+        days = (latest - date.fromisoformat(base[0])).days
+        if days <= 0 or days > 75:
+            continue
+        grew = (latest_bal - Decimal(base[1])) * Decimal("30.4") / days
+        if grew < planned * slack:
+            out.append((account_id, planned, grew))
+    return out
 
 
 def delete(db, bucket_id, currency):

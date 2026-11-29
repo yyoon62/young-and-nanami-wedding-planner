@@ -765,6 +765,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == buckets_ui.PATH:
             try:
                 with closing(sqlite3.connect(self.server.db)) as db:
+                    with db:
+                        db.execute("BEGIN IMMEDIATE")
+                        buckets_store.credit_due(db, date.today())      # monthly plans land on the 1st (L34 B2)
                     db.execute("BEGIN")
                     body = buckets_ui.render(db, urlsplit(self.path).query, PEOPLE, token=self.token,
                                              section_for=section_for, places=places, today=date.today())

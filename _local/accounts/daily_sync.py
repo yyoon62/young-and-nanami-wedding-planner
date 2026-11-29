@@ -18,12 +18,14 @@ error, because those can contain URLs; the credential is never printed at all.
 """
 import argparse
 from contextlib import closing
+from datetime import date
 from pathlib import Path
 import sqlite3
 import sys
 import time
 
 from bridge import Bridge, Problem
+import buckets_store
 from bulk import Batch
 from hosted_auth import db_path, external
 from hosted_guard import Refused, require_clean
@@ -68,6 +70,12 @@ def run(path, provider, *, hosted=False, transactions=False, out=print, err=prin
     if last is None or last < started - 60:
         return failed("daily sync failed: no account was refreshed. " + " ".join(notices), notify.NOTHING_REFRESHED)
     balance_notices = list(notices)          # what the Discord post counts; transaction wording stays out of it
+    try:                                      # L34 B2: monthly bucket plans land on the 1st even if nobody opens the page
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            buckets_store.credit_due(db, date.today())
+    except sqlite3.Error:
+        pass                                  # never fails the sync: the Buckets page credits them when it is opened
     if transactions:
         try:
             result = sync_transactions(batch, **({"now": now} if now is not None else {}))

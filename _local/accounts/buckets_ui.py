@@ -31,6 +31,7 @@ ERRORS = {"name": "Give the bucket a short name (up to 40 characters).",
           "start": "“Already set aside” must be an amount like 1,250, or empty.",
           "amount": "Type an amount above zero, like 250.",
           "month": "Pick a month for the goal, or leave it empty.",
+          "monthly": "The monthly amount must be like 500, or empty.",
           "mode": "Pick how the bucket is filled.",
           "account": "Pick the account this money sits in (an account in this currency).",
           "whole": "That account is used whole by one bucket or shared by several, not both.",
@@ -41,7 +42,7 @@ ERRORS = {"name": "Give the bucket a short name (up to 40 characters).",
           "gone": "That bucket no longer exists."}
 LEVELS = {"good": ("🟢", "On track"), "behind": ("🟡", "Behind"), "far": ("🔴", "Way behind"),
           "late": ("🔴", "Past due"), "done": ("✅", "Funded"), "nodate": ("⚪", "No date")}
-NEW_FIELDS = ("name", "emoji", "target", "month", "owner", "mode", "account", "start")
+NEW_FIELDS = ("name", "emoji", "target", "month", "monthly", "owner", "mode", "account", "start")
 
 
 def default_currency(currencies):
@@ -62,6 +63,8 @@ class Account:
     visible: bool                   # in this owner view (and counted in totals)
     claimed: Decimal = ZERO          # by active buckets of every owner (a joint account is claimed once)
     whole: dict | None = None        # the bucket that uses this account whole
+    planned: Decimal = ZERO          # running monthly plans drawn from it
+    short: tuple | None = None       # (planned, grew a month) when its real growth is below its plans
 
     @property
     def free(self):
@@ -76,10 +79,28 @@ class State:
     accounts: dict                  # id -> Account (this currency)
     saving: Decimal | None          # Projection's monthly saving for this view, if saved
     others: list = field(default_factory=list)   # active share buckets (any owner) a move can go to
+    today: date | None = None
+
+
+def _plan(b):
+    """The running monthly plan as a Decimal, or None (no plan, or paused)."""
+    return Decimal(b["monthly"]) if b.get("monthly") and not b.get("paused") else None
+
+
+def _finish(b, today):
+    """'YYYY-MM' when the running plan fills the bucket (credits land on the 1st, from next month), or None."""
+    plan, remaining = _plan(b), Decimal(b["target"]) - b["balance"]
+    if plan is None or plan <= 0 or remaining <= 0:
+        return None
+    n = int(-(-remaining // plan))
+    return store.add_months(store.today_month(today), min(n, 1200))
 
 
 def _status(b, today):
-    """level key + monthly amount still needed (None when there is no date or nothing is left)."""
+    """level key + monthly amount still needed (None when there is no date or nothing is left).
+
+    With a running plan the level compares the plan's finish month with the date (🟢 in time; 🟡 late but the plan
+    covers at least half of what is needed a month; 🔴 below that). Without one, an even path from creation."""
     target, have = Decimal(b["target"]), b["balance"]
     if have >= target:
         return "done", None
@@ -91,6 +112,12 @@ def _status(b, today):
     if left < 0:
         return "late", remaining
     needed = remaining / max(left, 1)
+    plan = _plan(b)
+    if plan is not None:
+        finish = _finish(b, today)
+        if finish <= month:
+            return "good", needed
+        return ("behind" if plan * 2 >= needed else "far"), needed
     created = date.fromisoformat(b["created_at"][:10])
     total = max(store.months_between(created, month), 1)
     elapsed = min(max(store.months_between(created, store.today_month(today)), 0), total)
@@ -118,10 +145,17 @@ def gather(db, view, currency, *, today, section_for, places):
             acct.claimed += b["balance"]
             if b["mode"] == "account":
                 acct.whole = b
+    short = {aid: (planned, grew) for aid, planned, grew in store.plan_shortfalls(db, today)}
     for b in buckets:
         b["level"], b["needed"] = _status(b, today)
+        b["finish"] = _finish(b, today)
         acct = b["account"]
         b["over"] = (acct.balance - acct.claimed) if acct and acct.claimed > acct.balance and not b["archived"] else None
+        if not b["archived"] and acct and b["monthly"] and not b["paused"]:
+            acct.planned += Decimal(b["monthly"])
+    for aid, value in short.items():
+        if aid in accounts:
+            accounts[aid].short = value
     mine = [b for b in buckets if view == "Household" or b["owner"] in (view, "Joint")]
     saving = None
     if db.execute("SELECT 1 FROM projection_assumptions WHERE view=? AND currency=?", (view, currency)).fetchone():
@@ -129,7 +163,7 @@ def gather(db, view, currency, *, today, section_for, places):
         if a.income > 0 or a.spending > 0:
             saving = a.income - a.spending
     return State(currency, [b for b in mine if not b["archived"]], [b for b in mine if b["archived"]], accounts, saving,
-                 [b for b in buckets if not b["archived"] and b["mode"] == "share"])
+                 [b for b in buckets if not b["archived"] and b["mode"] == "share"], today)
 
 
 # ---------------------------------------------------------------- scope and urls
@@ -228,19 +262,18 @@ def _tiles(state):
     cash = sum((a.balance for a in liquid), ZERO)
     free = sum((a.free for a in liquid), ZERO)
     needed = sum((b["needed"] for b in state.buckets if b["needed"] is not None and b["level"] != "late"), ZERO)
+    planned = sum((_plan(b) for b in state.buckets if _plan(b) is not None), ZERO)
     count = len(state.buckets)
+    bits = [f"needed {_money(needed, c)}"]
     if state.saving is not None:
-        plan = f"of {_money(state.saving, c)}/mo you save (Projection)"
-    elif count:
-        plan = "set income and spending in Projection to compare"
-    else:
-        plan = "add a bucket with a date"
+        bits.append(f"you save {_money(state.saving, c)}")
+    plan = " · ".join(bits) + ("" if state.saving is not None or not count else " (set income in Projection to compare)")
     return ('<div class="stack-tiles">'
             f'<div class="stack-tile"><small>🪣 In buckets</small><strong>{_money(held, c)}</strong>'
             f'<span class="stack-sub">of {_money(goal, c)} goal · {count} bucket{"" if count == 1 else "s"}</span></div>'
             f'<div class="stack-tile"><small>💵 Free cash</small><strong>{_money(free, c)}</strong>'
             f'<span class="stack-sub">of {_money(cash, c)} cash &amp; savings</span></div>'
-            f'<div class="stack-tile"><small>📆 Needed a month</small><strong>{_money(needed, c)}</strong>'
+            f'<div class="stack-tile"><small>💸 Planned a month</small><strong>{_money(planned, c)}</strong>'
             f'<span class="stack-sub">{plan}</span></div></div>')
 
 
@@ -274,7 +307,9 @@ def _form_fields(state, people, values, bucket_id=None):
             f'<label class="bkt-field"><span>🎯 Goal</span><input type="text" name="target" inputmode="decimal" '
             f'value="{escape(values.get("target", ""))}" placeholder="12,000" required autocomplete="off"></label>'
             f'<label class="bkt-field"><span>📅 By (optional)</span><input type="month" name="month" '
-            f'value="{escape(values.get("month", ""))}" placeholder="2028-06" pattern="[0-9]{{4}}-[0-9]{{2}}"></label></div>'
+            f'value="{escape(values.get("month", ""))}" placeholder="2028-06" pattern="[0-9]{{4}}-[0-9]{{2}}"></label>'
+            f'<label class="bkt-field"><span>💸 A month (optional)</span><input type="text" name="monthly" inputmode="decimal" '
+            f'value="{escape(values.get("monthly", ""))}" placeholder="500" autocomplete="off"></label></div>'
             f'<div class="bkt-field"><span>Whose</span>{owners}</div>'
             f'<div class="bkt-field"><span>Filled from</span>{modes}</div>'
             f'<div class="bkt-field"><span>Account</span>{_account_chips(state, values.get("account"), values.get("mode"), bucket_id)}</div>')
@@ -304,9 +339,9 @@ def _history(moves, c):
     if not moves:
         return '<p class="bkt-note">No money added yet.</p>'
     icons = {"add": "➕", "spend": "➖", "move": "↔️", "adjust": "✏️"}
-    rows = "".join(f'<li><span>{icons.get(kind, "")} {date.fromisoformat(at).strftime("%b %-d")}</span>'
+    rows = "".join(f'<li><span>{"💸" if plan else icons.get(kind, "")} {date.fromisoformat(at).strftime("%b %-d")}</span>'
                    f'<strong>{escape(fmt_exact(amount, c))}</strong><span class="bkt-mnote">{escape(note)}</span></li>'
-                   for at, amount, kind, note in moves)
+                   for at, amount, kind, note, plan in moves)
     return f'<ul class="bkt-moves">{rows}</ul>'
 
 
@@ -335,9 +370,16 @@ def _drawer(db, scope, state, people, token, b, opened):
                      f'<time>{escape(acct.asof)}</time>.</p>' if acct else
                      '<p class="bkt-note">⚠️ Its account was removed: pick another one below.</p>')
     values = dict(name=b["name"], emoji=b["emoji"], target=format(Decimal(b["target"]), "f"), month=b["target_month"],
+                  monthly=format(Decimal(b["monthly"]), "f") if b["monthly"] else "",
                   owner=b["owner"], mode=b["mode"], account=str(b["account_id"] or ""))
     parts.append(f'<details class="bkt-edit"><summary>✏️ Edit</summary><form method="post" action="{PATH}" class="bkt-form">'
                  f'{h(action="edit")}{_form_fields(state, people, values, b["id"])}<button>💾 Save changes</button></form></details>')
+    if b["monthly"]:
+        parts.append(f'<form method="post" action="{PATH}" class="bkt-inline">'
+                     + (h(action="resume") + '<button class="secondary">▶️ Resume the monthly plan</button>'
+                        '<small>Starts again next month; paused months are not caught up.</small>' if b["paused"] else
+                        h(action="pause") + '<button class="secondary">⏸️ Pause the monthly plan</button>'
+                        '<small>Skip months (e.g. the transfer at the bank is off).</small>') + '</form>')
     left = (f' Its {_money(b["balance"], c)} goes back to free cash.' if b["mode"] == "share" and b["balance"] > 0 else "")
     parts.append(f'<form method="post" action="{PATH}" class="bkt-inline">{h(action="archive")}'
                  f'<button class="secondary">📦 Move to Done</button><small>{left.strip()}</small></form>')
@@ -354,40 +396,60 @@ def _card(db, scope, state, people, token, b, opened):
     if b["target_month"]:
         meta.append(f'📅 by {_month_text(b["target_month"])}')
     if b["needed"] is not None and b["level"] != "late":
-        meta.append(f'{_money(b["needed"], c)}/mo')
+        meta.append(f'needs {_money(b["needed"], c)}/mo')
     elif b["level"] == "late":
         meta.append(f'{_money(b["needed"], c)} to go')
     acct = b["account"]
     meta.append(("🏦 " if b["mode"] == "account" else "🧩 ") + (escape(acct.label) if acct else "account removed"))
     meta.append(("🤝 " if b["owner"] == "Joint" else "👤 ") + escape(b["owner"]))
+    plan_line = ""
+    if b["monthly"]:
+        amount = _money(Decimal(b["monthly"]), c)
+        if b["paused"]:
+            plan_line = f'<p class="bkt-plan">⏸️ {amount}/mo plan paused</p>'
+        elif b["level"] == "done":
+            plan_line = f'<p class="bkt-plan">💸 {amount}/mo · goal reached</p>'
+        else:
+            when = _month_text(b["finish"]) if b["finish"] else "—"
+            gap = ""
+            if b["finish"] and b["target_month"] and b["finish"] > b["target_month"]:
+                late = store.months_between(date.fromisoformat(b["target_month"] + "-01"), b["finish"])
+                gap = f' · {late} month{"" if late == 1 else "s"} after your date'
+            nxt = (f' · next {_month_text(store.add_months(store.today_month(state.today), 1))[:3]} 1'
+                   if b["mode"] == "share" else " · follows the account")
+            plan_line = f'<p class="bkt-plan">💸 {amount}/mo → done by {when}{gap}{nxt}</p>'
     warn = ""
     if b["over"] is not None:
         warn = (f'<p class="bkt-warn">⚠️ {escape(acct.label)} is {_money(-b["over"], c)} short of what its buckets '
                 'claim (money was spent or moved).</p>')
     elif acct and acct.excluded:
         warn = '<p class="bkt-warn">⚠️ Its account is excluded from totals.</p>'
+    elif acct and acct.short and b["monthly"] and not b["paused"]:
+        warn = (f'<p class="bkt-warn">⚠️ {escape(acct.label)} should grow {_money(acct.short[0], c)}/mo for its plans; '
+                f'it grew {_money(acct.short[1], c)} in the last month.</p>')
     return (f'<article class="bkt-card bkt-l-{b["level"]}" id="bkt-{b["id"]}">'
             f'<div class="bkt-head"><span class="bkt-emoji" aria-hidden="true">{b["emoji"]}</span>'
             f'<h3>{escape(b["name"])}</h3><span class="bkt-pill">{icon} {word}</span></div>'
             f'<p class="bkt-amt"><strong>{_money(b["balance"], c)}</strong> / {_money(target, c)}'
             f'<span class="bkt-pct">{pct}%</span></p>{bar}'
-            f'<p class="bkt-meta">{" · ".join(meta)}</p>{warn}'
+            f'<p class="bkt-meta">{" · ".join(meta)}</p>{plan_line}{warn}'
             f'{_drawer(db, scope, state, people, token, b, opened)}</article>')
 
 
 def _by_account(state):
     c = state.currency
-    rows = [a for a in state.accounts.values() if a.visible and (a.liquid or a.claimed)]
+    rows = [a for a in state.accounts.values() if a.visible and (a.liquid or a.claimed or a.planned)]
     if not rows:
         return ""
     body = "".join(
         f'<tr{" class=bkt-over" if a.free < 0 else ""}><th scope="row">{escape(a.label)}</th>'
         f'<td>{_money(a.balance, c)}</td><td>{_money(a.claimed, c)}</td>'
-        f'<td>{"⚠️ " if a.free < 0 else ""}{_money(a.free, c)}</td></tr>'
+        f'<td>{"⚠️ " if a.free < 0 else ""}{_money(a.free, c)}</td>'
+        f'<td>{("⚠️ " if a.short else "") + _money(a.planned, c) if a.planned else "—"}</td></tr>'
         for a in sorted(rows, key=lambda a: (not a.liquid, a.label.lower())))
     return ('<details class="stack-fold"><summary>🏦 By account</summary><table class="bkt-table">'
             '<thead><tr><th scope="col">Account</th><th scope="col">Balance</th><th scope="col">In buckets</th>'
-            f'<th scope="col">Free</th></tr></thead><tbody>{body}</tbody></table></details>')
+            f'<th scope="col">Free</th><th scope="col">💸 Plans a month</th></tr></thead><tbody>{body}</tbody></table></details>')
 
 
 def _done(scope, state, token):
@@ -410,9 +472,13 @@ def info():
             '<li>Buckets label money you already have. Nothing moves between banks.</li>'
             '<li>🏦 <strong>A whole account</strong> is the bucket (a 529, a “House” savings account) and follows its '
             'balance after every sync. 🧩 <strong>Part of an account</strong> is what you add or spend by hand.</li>'
+            '<li>💸 <strong>A month</strong>: on the 1st the dashboard adds that amount to a part-of-an-account bucket '
+            '(it catches up if nobody opened it, never twice). Set up the matching transfer at your bank; ⚠️ shows when '
+            'the account grows less than its plans. ⏸️ pauses; a whole-account plan only predicts the finish date.</li>'
             '<li><strong>Free cash</strong> = checking and savings in this view minus what buckets claim from them.</li>'
-            '<li>Status compares the bucket with an even path from the day you made it to its date: 🟢 at or ahead, '
-            '🟡 behind, 🔴 needs more than twice the even monthly amount, or past its date. Interest is ignored.</li>'
+            '<li>Status: with a monthly plan, 🟢 if it finishes by the date, 🟡 if later but the plan covers at least half '
+            'of what is needed a month, 🔴 below that. Without a plan it compares with an even path from the day you made '
+            'it. 🔴 also means past its date. Interest is ignored.</li>'
             '<li>📦 Done buckets stop claiming money; delete only from Done.</li></ul></details>')
 
 
@@ -423,6 +489,10 @@ def build(db, scope, currency, params, people, *, token, section_for, places, to
     opened = _int(params.get("open"))
     error = params.get("bkt_error")
     note = f'<p class="notice" role="alert">{escape(ERRORS[error])}</p>' if error in ERRORS else ""
+    shorts = [a for a in state.accounts.values() if a.visible and a.short]
+    note += "".join(f'<p class="notice bkt-short" role="status">⚠️ {escape(a.label)} should grow {_money(a.short[0], currency)}/mo '
+                    f'for its bucket plans; it grew {_money(a.short[1], currency)} in the last month. Check the transfer at '
+                    'the bank, or ⏸️ pause a plan.</p>' for a in shorts)
     if state.buckets:
         cards = "".join(_card(db, scope, state, people, token, b, b["id"] == opened) for b in state.buckets)
         grid = f'<div class="bkt-grid">{cards}</div>'
@@ -477,13 +547,15 @@ def post(db_path, data, people, *, places, today):
             if bucket_id is None:
                 return 422, "Unknown bucket.", None
             if action == "edit":
-                store.edit(db, bucket_id, data, people, p, currency)
+                store.edit(db, bucket_id, data, people, p, currency, today)
             elif action in ("add", "spend"):
                 store.add(db, bucket_id, data.get("amount"), data.get("note"), p, currency, today, spend=action == "spend")
             elif action == "move":
                 store.move(db, bucket_id, data.get("to"), data.get("amount"), p, currency, today)
+            elif action in ("pause", "resume"):
+                store.set_paused(db, bucket_id, currency, action == "pause", today)
             elif action in ("archive", "restore"):
-                store.set_archived(db, bucket_id, currency, action == "archive")
+                store.set_archived(db, bucket_id, currency, action == "archive", today)
                 return 303, "", url(scope, open_=bucket_id if action == "restore" else None)
             elif action == "delete":
                 store.delete(db, bucket_id, currency)

@@ -34,11 +34,11 @@ def household(path):
             db.execute("UPDATE buckets SET created_at=? WHERE id=?", (created + "T00:00:00Z", bid))
             return bid
         make("2026-06-01", name="House down payment", emoji="🏠", target="120000", month="2029-06", owner="Joint",
-             mode="share", account=str(ids["joint-sav"]), start="9000")
+             mode="share", account=str(ids["joint-sav"]), start="9000", monthly="2500")
         make("2026-01-01", name="Wedding", emoji="💍", target="80000", month="2027-10", owner="Joint", mode="share",
-             account=str(ids["joint-sav"]), start="5000")
+             account=str(ids["joint-sav"]), start="5000", monthly="4000")
         make("2026-09-01", name="College fund", emoji="🎓", target="60000", month="2044-09", owner="Joint", mode="account",
-             account=str(college))
+             account=str(college), monthly="250")
         tv = make("2026-10-01", name="New TV", emoji="📺", target="1500", month="2027-02", owner="Young", mode="share",
                   account=str(ids["young-chk"]), start="1500")
         store.add(db, tv, "50", "Black Friday deal", 2, "USD", today, spend=True)

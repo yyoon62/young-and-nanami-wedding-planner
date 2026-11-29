@@ -10,12 +10,14 @@ account or institution names, or amounts. Nothing is posted when notify.env is a
 Discord must not turn a health check into a failing unit (the unit's journal says what happened).
 """
 import argparse
-from datetime import datetime
+from contextlib import closing
+from datetime import date, datetime
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -23,6 +25,7 @@ import time
 import urllib.request
 
 import backup_check
+import buckets_store
 import backup_status
 import notify
 from sync_status import STALE_AFTER, ago, last_ok
@@ -113,7 +116,17 @@ def probe(db=DB, backup_dir=None, *, clock=time.time):
     last = last_ok(db)
     facts["sync_age"] = None if last is None else facts["now"] - last
     facts["requests"] = notify.requests_used(db)
+    facts["buckets_short"] = buckets_short(db)
     return facts
+
+
+def buckets_short(db):
+    """How many accounts grew less than the bucket plans drawn from them (L34 B2). A count only: no names, no amounts."""
+    try:
+        with closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as conn:
+            return len(buckets_store.plan_shortfalls(conn, date.today()))
+    except (sqlite3.Error, OSError, ValueError):
+        return None
 
 
 def problems(f):
@@ -176,6 +189,9 @@ def digest_text(f):
         lines.append(f"• 🧪 ⚠️ last restore rehearsal {round(age / 86400)} days ago: do one soon")
     else:
         lines.append(f"• 🧪 restore rehearsed {ago(age)}")
+    if f.get("buckets_short"):
+        n = f["buckets_short"]
+        lines.append(f"• 🪣 {n} account{'' if n == 1 else 's'} grew less than {'its' if n == 1 else 'their'} bucket plans last month")
     found = problems(f)
     lines.append("• ⚠️ " + "; ".join(found.values()) if found else "• ✅ nothing needs attention")
     return "\n".join(lines)

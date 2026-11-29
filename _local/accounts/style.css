@@ -702,6 +702,7 @@ details.advanced[open] > summary { margin-bottom: .5rem; }
 .bkt-track { fill: var(--pill); } .bkt-fill { fill: var(--accent); }
 .bkt-l-good .bkt-fill, .bkt-l-done .bkt-fill { fill: #1f8a5f; }
 .bkt-meta { margin: .35rem 0 .1rem; font-size: .82rem; color: var(--text-secondary); }
+.bkt-plan { margin: .15rem 0 .1rem; font-size: .82rem; font-weight: 600; color: var(--sage); }
 .bkt-warn { margin: .25rem 0; font-size: .82rem; color: var(--alert); }
 .bkt-note { font-size: .84rem; color: var(--text-muted); margin: .3rem 0; }
 .bkt-drawer > summary { cursor: pointer; font-size: .84rem; font-weight: 600; color: var(--accent-strong); padding: .3rem 0; width: fit-content; }
