@@ -1,13 +1,14 @@
 [Unit]
 Description=Encrypted online accounts SQLite snapshot
-# An unmet Assert* FAILS the unit (a Condition* would skip it silently with exit 0, and the timer would look
-# healthy with no backups). A failed unit shows in `systemctl --user --failed` and pi_health.py alerts within the hour.
+# The drive check is an ExecStartPre, NOT Condition*= or Assert*=. A Condition SKIPS the unit (exit 0, looks healthy);
+# an unmet Assert refuses the job but leaves the unit "inactive", not "failed" (proved on the Pi, systemd 252), so
+# neither reaches `systemctl --user --failed` or pi_health's alert. A failing ExecStartPre makes the unit FAILED.
 # Keep the drive's fstab entry `nofail` so the Pi still boots without it. A drop-in that runs without a drive
-# must clear it:  [Unit] / AssertPathIsMountPoint=  (see runbook 4).
-AssertPathIsMountPoint=/mnt/accounts-backup
+# must clear it:  [Service] / ExecStartPre=  (see runbook 4).
 
 [Service]
 Type=oneshot
+ExecStartPre=/bin/sh -c 'mountpoint -q /mnt/accounts-backup || { echo "Backup drive is not mounted"; exit 1; }'
 EnvironmentFile=%h/.config/planner-accounts/backup.env
 ExecStart=/bin/sh %h/planner/_local/accounts/deploy/backup-sqlite.sh backup
 UMask=0077

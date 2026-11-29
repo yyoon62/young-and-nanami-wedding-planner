@@ -187,8 +187,13 @@ class Unit(unittest.TestCase):
     def test_backup_unit_fails_instead_of_skipping(self):
         text = (DEPLOY / "accounts-backup.service").read_text()
         directives = [l for l in text.splitlines() if l and not l.startswith("#")]
-        self.assertIn("AssertPathIsMountPoint=/mnt/accounts-backup", directives)
-        self.assertFalse([l for l in directives if l.startswith("Condition")])
+        # Condition* skips silently; Assert* leaves the unit inactive, not failed (both proved on the Pi): neither may be used.
+        self.assertFalse([l for l in directives if l.startswith(("Condition", "Assert"))])
+        pre = [l for l in directives if l.startswith("ExecStartPre=")]
+        self.assertEqual(len(pre), 1)
+        self.assertIn("mountpoint -q /mnt/accounts-backup", pre[0])
+        self.assertIn("exit 1", pre[0])
+        self.assertLess(text.index("ExecStartPre="), text.index("ExecStart=/bin/sh"))
 
 
 if __name__ == "__main__":
