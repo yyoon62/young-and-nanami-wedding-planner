@@ -46,6 +46,13 @@ class Income(unittest.TestCase):
         self.assertEqual(resolve(dict(self.ROW, description="ACH Direct Deposit ACME"), ({}, {}), {}, self.CANON)[0],
                          "Income")
 
+    def test_payroll_followed_by_a_batch_number_counts_but_a_longer_word_does_not(self):
+        for text in ("Fictional Inc DES:PAYROLL599 ID:16XYZ", "FICTIONAL PAYROLL634"):
+            self.assertEqual(resolve(dict(self.ROW, description=text, merchant="x"), ({}, {}), {}, self.CANON),
+                             ("Income", "default"), text)
+        self.assertNotEqual(resolve(dict(self.ROW, description="PAYROLLSOFT FEE", merchant="x"), ({}, {}), {},
+                                    self.CANON)[1], "default")
+
     def test_income_is_builtin_listed_but_never_offered_to_or_accepted_from_the_classifier(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp).resolve() / "a.sqlite3"

@@ -29,7 +29,8 @@ DEFAULT_EMOJI = {
     **TRANSFER_EMOJIS,
 }
 TRANSFER_EMOJI, UNCATEGORIZED_EMOJI, CUSTOM_EMOJI = "🔄", "🏷️", "📌"
-PAYROLL = re.compile(r"\b(?:payroll|direct dep(?:osit)?|dir dep)\b")
+# "payroll" may be followed by a batch number ("DES:PAYROLL599"), so it only needs no letter after it.
+PAYROLL = re.compile(r"\b(?:payroll(?![a-z])|(?:direct dep(?:osit)?|dir dep)\b)")
 RESERVED = frozenset(("uncategorized", "needs review"))
 MAX_CATEGORIES = 60
 NAME_LIMIT = 48
