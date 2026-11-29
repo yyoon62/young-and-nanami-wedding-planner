@@ -27,6 +27,7 @@ from hosted_auth import (Auth, Config, Rejected, CHALLENGE_TTL, SESSION_TTL, db_
 from logos import KNOWN_DOMAIN_SET, cached_logo, fallback_svg, institution_logo, sanitize_domain
 from account_terms import install_terms, load_terms, parse_terms, save_terms
 from projections import install_projections
+import scenarios_store
 import terms_ui
 from projections_ui import projection_post, projection_redirect
 from transactions import install_transactions, sync_transactions
@@ -124,6 +125,7 @@ def init_db(path):
         schema(db)
         install_history(db)
         install_projections(db)
+        scenarios_store.install(db)
         install_transactions(db)
         install_terms(db)
 

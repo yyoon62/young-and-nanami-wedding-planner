@@ -204,7 +204,7 @@ class BackupFlow(unittest.TestCase):
         restored = state / "restored.db"
         self.assertIn("Restored dashboard database", self.invoke("restore", restored, "--archive", archive,
                                                                 home=self.recovery, destination=destination))
-        for table in ("accounts", "balance_history", "source_links", "projection_assumptions"):
+        for table in ("accounts", "balance_history", "source_links", "projection_assumptions", "scenarios"):
             with closing(sqlite3.connect(source)) as a, closing(sqlite3.connect(restored)) as b:
                 self.assertEqual(b.execute(f"SELECT * FROM {table} ORDER BY 1, 2").fetchall(),
                                  a.execute(f"SELECT * FROM {table} ORDER BY 1, 2").fetchall(), table)

@@ -23,6 +23,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from projections import Assumptions, save_assumptions
+import scenarios_store
 from server import init_db
 
 CHECKING_BALANCE = "1234.56"
@@ -72,6 +73,7 @@ def seed(path, transactions=True):
         if transactions:
             _transactions(db, checking, today)
         save_assumptions(db, "Household", "USD", Assumptions(income=Decimal(PROJECTION_INCOME)))
+        scenarios_store.create(db, "Household", "USD", "Fictional Plan A", {"wed": 90000, "kids": 1})
 
 
 def _transactions(db, checking, today):
