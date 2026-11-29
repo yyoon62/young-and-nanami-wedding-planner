@@ -134,6 +134,7 @@
 // L32 Projection chart: a crosshair and tooltip that snap to a year (mouse, touch, or the arrow keys).
 // The numbers come from the server's preformatted data; everything shown is set with textContent.
 (() => {
+  const stackHidden = new Set();      // series hidden through the legend (Scenarios); kept across slider updates
   const setup = chart => {
     let data;
     try { data = JSON.parse(chart.dataset.chart); } catch (e) { return; }
@@ -163,15 +164,29 @@
       head.className = "stack-tip-head";
       head.textContent = entry.when;
       tip.replaceChildren(head, row("stack-tline", "Net worth", entry.net));
-      entry.parts.forEach(([name, value, key]) => {
+      entry.parts.filter(p => !stackHidden.has(p[2])).forEach(([name, value, key]) => {
         tip.append(row("stack-tkey" + (/^[a-z]+$/.test(key) ? " stack-c-" + key : ""), name, value));
       });
       tip.hidden = false;
       const width = col.getBoundingClientRect().width, x = width * year / data.years, w = tip.offsetWidth;
       tip.style.left = Math.max(0, Math.min(width - w, x > width / 2 ? x - w - 12 : x + 12)) + "px";
-      live.textContent = entry.when + ": net worth " + entry.net + ". " + entry.parts.map(p => p[0] + " " + p[1]).join(", ") + ".";
+      live.textContent = entry.when + ": net worth " + entry.net + ". " + entry.parts.filter(p => !stackHidden.has(p[2])).map(p => p[0] + " " + p[1]).join(", ") + ".";
     }
     const hide = () => { cross.setAttribute("hidden", ""); tip.hidden = true; };
+    const apply = () => {
+      chart.querySelectorAll("[data-series]").forEach(el => {
+        const key = el.dataset.series, off = stackHidden.has(key);
+        if (el.classList.contains("stack-lkey")) el.setAttribute("aria-pressed", String(!off));
+        else el.classList.toggle("stack-off", off);
+      });
+    };
+    chart.querySelectorAll(".stack-lkey").forEach(button => button.addEventListener("click", () => {
+      const key = button.dataset.series;
+      if (stackHidden.has(key)) stackHidden.delete(key); else stackHidden.add(key);
+      apply();
+      hide();
+    }));
+    apply();
     const year = e => { const r = plot.getBoundingClientRect(); return Math.round(data.years * (e.clientX - r.left) / r.width); };
     plot.addEventListener("pointermove", e => show(year(e)));
     plot.addEventListener("pointerdown", e => show(year(e)));

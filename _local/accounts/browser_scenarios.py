@@ -65,6 +65,23 @@ class BrowserScenarios(unittest.TestCase):
             expect(tip).to_contain_text("💍 Wedding")
             self.assertIn("net worth", page.locator(".stack-live").inner_text())
 
+    def test_legend_items_filter_the_chart_and_survive_slider_updates(self):
+        with self.page() as page:
+            self.goto(page)
+            debt = page.locator(".stack-lkey[data-series=debt]")
+            band = page.locator("svg.stack-plot polygon[data-series=debt]")
+            expect(band).to_be_visible()
+            debt.click()
+            expect(debt).to_have_attribute("aria-pressed", "false")
+            expect(band).to_be_hidden()
+            page.locator("svg.stack-plot").hover()
+            self.assertNotIn("Existing debt", page.locator(".stack-tip").inner_text())
+            self.slide(page, "wed", 100000)                              # the chart is swapped; the filter stays
+            expect(page.locator(".stack-lkey[data-series=debt]")).to_have_attribute("aria-pressed", "false")
+            expect(page.locator("svg.stack-plot polygon[data-series=debt]")).to_be_hidden()
+            page.locator(".stack-lkey[data-series=debt]").click()
+            expect(page.locator("svg.stack-plot polygon[data-series=debt]")).to_be_visible()
+
     def test_without_javascript_the_update_button_does_the_same(self):
         with self.page(javascript=False) as page:
             self.goto(page)

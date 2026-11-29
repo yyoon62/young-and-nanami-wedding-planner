@@ -69,7 +69,7 @@ def render(series, horizon_years, events, low, currency, *, unit_label="Today’
     def band(key, lower, upper):
         top = pts(upper)
         bottom = " ".join(f"{x_of(i):.1f},{y_of(v):.1f}" for i, v in reversed(list(enumerate(lower))))
-        return f'<polygon class="stack-band stack-c-{key}" points="{top} {bottom}"/>', (lower[-1], upper[-1])
+        return f'<polygon class="stack-band stack-c-{key}" data-series="{key}" points="{top} {bottom}"/>', (lower[-1], upper[-1])
 
     zero = [0.0] * n
     stacks, running = [], zero
@@ -92,7 +92,7 @@ def render(series, horizon_years, events, low, currency, *, unit_label="Today’
         lo, hi = sorted((lo_end, hi_end))
         if (hi - lo) / span * PLOT_PX >= MIN_LABEL_PX:
             mid = px((lo + hi) / 2)
-            ends.append(f'<g class="stack-end"><circle class="stack-c-{key}" cx="6" cy="{mid:.1f}" r="4"/>'
+            ends.append(f'<g class="stack-end" data-series="{key}"><circle class="stack-c-{key}" cx="6" cy="{mid:.1f}" r="4"/>'
                         f'<text x="16" y="{mid + 4:.1f}">{escape(label)}</text></g>')
     net_values = [series["total"][m] - debt for m in idx]
     net = pts(net_values)
@@ -102,11 +102,12 @@ def render(series, horizon_years, events, low, currency, *, unit_label="Today’
         value += step_y
     grid = "".join(f'<path class="stack-grid{" stack-zero" if abs(t) < 1e-9 else ""}" '
                    f'vector-effect="non-scaling-stroke" d="M0 {y_of(t):.1f}H1000"/>' for t in ticks)
-    ylabels = "".join(f'<text x="100%" dx="-4" y="{px(t) + 4:.1f}" text-anchor="end">{escape(compact(t, currency))}</text>'
+    ylabels = "".join(f'<text x="100%" dx="-4" y="{min(px(t) + 4, PLOT_PX - 3):.1f}" text-anchor="end">{escape(compact(t, currency))}</text>'
                       for t in ticks)
     xs = _x_ticks(horizon_years)
     xlabels = "".join(
-        f'<text x="{100 * y / horizon_years:.2f}%" y="14" text-anchor="{"start" if i == 0 else "end" if i == len(xs) - 1 else "middle"}">'
+        f'<text class="{"scn-xmid" if 0 < i < len(xs) - 1 and i % 2 else ""}" x="{100 * y / horizon_years:.2f}%" y="14" '
+        f'text-anchor="{"start" if i == 0 else "end" if i == len(xs) - 1 else "middle"}">'
         f'{escape(label)}</text>' for i, (y, label) in enumerate(xs))
 
     # life events on the time axis (an own row under the year labels); a second event close by is nudged sideways
@@ -154,7 +155,10 @@ def render(series, horizon_years, events, low, currency, *, unit_label="Today’
     payload = escape(json.dumps({"rows": table, "years": n - 1}, separators=(",", ":")), quote=True)
 
     used = [(key, label) for key, label, *_ in reversed(stacks)] + [(key, label) for key, label, *_ in below]
-    legend = "".join(f'<li><span class="stack-key stack-c-{k}" aria-hidden="true"></span>{escape(l)}</li>' for k, l in used)
+    # each series is a toggle: click its legend item to hide or show it (dashboard.js); without JavaScript it is a plain key
+    legend = "".join(f'<li><button type="button" class="stack-lkey" data-series="{k}" aria-pressed="true" '
+                     f'title="Click to hide or show"><span class="stack-key stack-c-{k}" aria-hidden="true"></span>{escape(l)}</button></li>'
+                     for k, l in used)
     legend += '<li><span class="stack-line-key" aria-hidden="true"></span>Net worth</li>'
     summary = (f"Stacked areas of projected net worth, today to year {horizon_years}: cash and savings, retirement and "
                f"other, home equity above zero; existing debt and any cash shortfall below. Net worth goes from "
