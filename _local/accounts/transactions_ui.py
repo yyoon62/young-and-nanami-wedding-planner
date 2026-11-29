@@ -30,7 +30,7 @@ from transactions import (CURRENCY, VIEWS, _midnight, category_context, edit_tra
 from pathlib import Path
 from tx_categories import default_emoji, is_transfer_category, list_categories
 from tx_owners import PEOPLE, effective, effective_owner_of
-from tx_classifier import (enabled as classifier_enabled, get_setting, load_key, model_name, run_classifier, set_setting,
+from tx_classifier import (enabled as classifier_enabled, get_setting, load_key, model_name, provider_for, run_classifier, set_setting,
                            stats as classifier_stats)
 
 
@@ -169,7 +169,8 @@ def _categories_info(db, f, token):
     lines and the "↻ Refresh categories" action (its own form: it must not carry the toggle's checkbox)."""
     on, st = classifier_enabled(db), classifier_stats(db)
     key, source, problem = load_key(_data_dir(db))
-    key_line = (f"Key found ({source})." if key else (problem or "No key found.") + " Nothing is sent without a key.")
+    via = " Sending through OpenCode." if key and provider_for(_data_dir(db)) == "opencode" else ""
+    key_line = (f"Key found ({source}).{via}" if key else (problem or "No key found.") + " Nothing is sent without a key.")
     if not on:
         status = "Auto-categorize is off (tick ✨ Auto-categorize with AI to turn it on)."
     elif key is None:

@@ -19,6 +19,7 @@ import sqlite3
 import stat
 import time
 import unicodedata
+import functools
 import urllib.error
 import urllib.request
 
@@ -38,6 +39,14 @@ RESPONSE_LIMIT = 131072
 MAX_ATTEMPTS = 3
 TOOL = "record_categories"
 KEY_FILE = "anthropic.key"
+# Exactly two destinations, fixed here. Nothing about the destination is configurable at run time: the provider is
+# chosen only by which key file the owner placed in the data directory, so no setting can redirect merchant names.
+PROVIDERS = {
+    "anthropic": {"label": "Anthropic", "host": HOST, "url": URL, "key_file": KEY_FILE},
+    # OpenCode's Anthropic-style endpoint serves the same claude-haiku model (opencode.ai/docs/zen).
+    "opencode": {"label": "OpenCode", "host": "opencode.ai",
+                 "url": "https://opencode.ai/inference/anthropic/v1/messages", "key_file": "opencode.key"},
+}
 _KEY_PATTERN = re.compile(r"[A-Za-z0-9_\-]{20,200}")
 _MODEL_PATTERN = re.compile(r"claude-[a-z0-9.\-]{1,48}")
 
@@ -138,6 +147,15 @@ def stats(db):
 
 
 # ---------------------------------------------------------------- key handling
+def provider_for(data_dir, environ=None):
+    """"anthropic" (the default) or "opencode". An ANTHROPIC_API_KEY in the environment always means Anthropic;
+    otherwise an opencode.key file in the data directory means OpenCode. Never anything else."""
+    environ = os.environ if environ is None else environ
+    if environ.get("ANTHROPIC_API_KEY") or data_dir is None:
+        return "anthropic"
+    return "opencode" if os.path.lexists(Path(data_dir) / PROVIDERS["opencode"]["key_file"]) else "anthropic"
+
+
 def load_key(data_dir, environ=None):
     """(key | None, source, safe message). Never returns or logs anything but the key itself to the caller."""
     environ = os.environ if environ is None else environ
@@ -148,7 +166,7 @@ def load_key(data_dir, environ=None):
         return None, "environment", "ANTHROPIC_API_KEY is set but is not a recognisable key; nothing was sent."
     if data_dir is None:
         return None, "none", "No key found."
-    path = Path(data_dir) / KEY_FILE
+    path = Path(data_dir) / PROVIDERS[provider_for(data_dir, environ)]["key_file"]
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
     except FileNotFoundError:
@@ -195,10 +213,13 @@ def opener():
     return director
 
 
-def real_transport(headers, body, timeout=TIMEOUT):
-    """POST to the one constant URL. Returns (status, bytes<=RESPONSE_LIMIT); raises TransportError."""
-    request = urllib.request.Request(URL, data=body, headers=headers, method="POST")
-    if request.full_url != URL or not request.full_url.startswith("https://" + HOST + "/"):
+def real_transport(headers, body, timeout=TIMEOUT, provider="anthropic"):
+    """POST to the provider's one constant URL. Returns (status, bytes<=RESPONSE_LIMIT); raises TransportError."""
+    target = PROVIDERS.get(provider)
+    if target is None:
+        raise TransportError()
+    request = urllib.request.Request(target["url"], data=body, headers=headers, method="POST")
+    if request.full_url != target["url"] or not request.full_url.startswith("https://" + target["host"] + "/"):
         raise TransportError()
     try:
         with opener().open(request, timeout=timeout) as response:
@@ -214,6 +235,16 @@ def real_transport(headers, body, timeout=TIMEOUT):
 
 
 TRANSPORT = real_transport  # tests replace this (or pass transport=); production never changes it
+_REAL_TRANSPORT = real_transport
+
+
+def request_headers(provider, key):
+    headers = {"x-api-key": key, "anthropic-version": API_VERSION, "content-type": "application/json",
+               "user-agent": "planner-accounts-local"}
+    if provider == "opencode":
+        # OpenCode documents Bearer auth; its Anthropic-style route may expect x-api-key. Both go to the one fixed host.
+        headers["authorization"] = f"Bearer {key}"
+    return headers
 
 
 # ---------------------------------------------------------------- request / reply
@@ -337,7 +368,12 @@ def run_classifier(db_path, *, hosted=False, now=None, transport=None, environ=N
     """Classify new merchants once. Never raises; always fails closed to today's behaviour."""
     if hosted:
         return Result(status="Disabled in hosted mode.")
-    transport = transport or TRANSPORT
+    if transport is None:
+        transport = TRANSPORT
+        if transport is _REAL_TRANSPORT:      # production: the key file decides the (fixed) destination
+            provider = provider_for(Path(db_path).parent, environ)
+            if provider != "anthropic":
+                transport = functools.partial(real_transport, provider=provider)
     now = int(time.time()) if now is None else now
     result = Result()
     try:
@@ -367,6 +403,8 @@ def _run(db, data_dir, now, transport, environ, result):
     if key is None:
         result.status = _status(db, problem or "No key found.")
         return result
+    provider = provider_for(data_dir, environ)
+    label = PROVIDERS[provider]["label"]
     categories = builtin_categories(db)
     wanted, withheld = candidates(db, now)
     db.execute("BEGIN IMMEDIATE")
@@ -381,8 +419,7 @@ def _run(db, data_dir, now, transport, environ, result):
         chunk = wanted[start:start + BATCH]
         ids = {f"m{i + 1}": text for i, text in enumerate(chunk)}
         body = json.dumps(build_request(model, categories, list(ids.items())), ensure_ascii=True).encode()
-        headers = {"x-api-key": key, "anthropic-version": API_VERSION, "content-type": "application/json",
-                   "user-agent": "planner-accounts-local"}
+        headers = request_headers(provider, key)
         requests += 1
         result.sent += len(chunk)
         try:
@@ -393,14 +430,14 @@ def _run(db, data_dir, now, transport, environ, result):
             failures = int(get_setting(db, "failures", "0") or 0) + 1
             code = exc.status
             if code in (401, 403):
-                message = f"Anthropic rejected the key (HTTP {code}). Check the key; classification paused."
+                message = f"{label} rejected the key (HTTP {code}). Check the key; classification paused."
             elif code in (400, 404, 422):
-                message = (f"Anthropic did not accept the request (HTTP {code}); check the model name. "
-                           "Classification paused.")
+                message = (f"{label} did not accept the request (HTTP {code}); check the model name or the account's "
+                           "credit. Classification paused.")
             elif code == 429:
-                message = "Anthropic is rate limiting (HTTP 429); will retry later."
+                message = f"{label} is rate limiting (HTTP 429); will retry later."
             else:
-                message = "Anthropic is unavailable or timed out; will retry later."
+                message = f"{label} is unavailable or timed out; will retry later."
             _remember_failure(db, failures, now, message)
             result.status = message
             return result
@@ -412,7 +449,7 @@ def _run(db, data_dir, now, transport, environ, result):
             set_setting(db, "failures", 0)
         else:
             failures = int(get_setting(db, "failures", "0") or 0) + 1
-            _remember_failure(db, failures, now, "Anthropic replied in an unexpected format; will retry later.")
+            _remember_failure(db, failures, now, f"{label} replied in an unexpected format; will retry later.")
             result.status = get_setting(db, "status")
             return result
     set_setting(db, "next_try_at", 0)
