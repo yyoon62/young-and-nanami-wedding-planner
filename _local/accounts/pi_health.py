@@ -21,6 +21,7 @@ import tempfile
 import time
 import urllib.request
 
+import backup_check
 import notify
 from sync_status import STALE_AFTER, ago, last_ok
 
@@ -101,7 +102,10 @@ def probe(db=DB, backup_dir=None, *, clock=time.time):
     facts["dashboard"] = dashboard_up()
     facts["units"] = unit_states()
     facts["failed"] = failed_units()
-    facts["backup_age"], facts["backup_bytes"] = newest_backup(backup_dir or os.environ.get("ACCOUNTS_BACKUP_DIR", ""))
+    folder = backup_dir or os.environ.get("ACCOUNTS_BACKUP_DIR", "")
+    facts["backup_age"], facts["backup_bytes"] = newest_backup(folder)
+    facts["backup_checks"] = backup_check.check(folder, os.environ.get("ACCOUNTS_BACKUP_RECIPIENT", "").upper() or None,
+                                                require_drive=os.environ.get("ACCOUNTS_BACKUP_REQUIRE_DRIVE") == "1")
     last = last_ok(db)
     facts["sync_age"] = None if last is None else facts["now"] - last
     facts["requests"] = notify.requests_used(db)
@@ -127,6 +131,7 @@ def problems(f):
         found["backup"] = "No backup archive found"
     elif f["backup_age"] > STALE_AFTER:
         found["backup"] = f"Newest backup is {ago(f['backup_age'])}"
+    found.update(f.get("backup_checks") or {})
     if f.get("failed"):
         found["units"] = "Failed services: " + ", ".join(f["failed"])
     return found

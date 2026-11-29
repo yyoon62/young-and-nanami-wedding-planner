@@ -1,8 +1,10 @@
 [Unit]
 Description=Encrypted online accounts SQLite snapshot
-# WARNING: if the drive is not mounted, systemd SKIPS this unit silently (status "condition failed",
-# exit 0). A healthy-looking timer can mean no backups. Check the newest archive's age (runbook 4.4).
-ConditionPathIsMountPoint=/mnt/accounts-backup
+# An unmet Assert* FAILS the unit (a Condition* would skip it silently with exit 0, and the timer would look
+# healthy with no backups). A failed unit shows in `systemctl --user --failed` and pi_health.py alerts within the hour.
+# Keep the drive's fstab entry `nofail` so the Pi still boots without it. A drop-in that runs without a drive
+# must clear it:  [Unit] / AssertPathIsMountPoint=  (see runbook 4).
+AssertPathIsMountPoint=/mnt/accounts-backup
 
 [Service]
 Type=oneshot
