@@ -430,13 +430,13 @@ def plan_shortfalls(db, today, *, slack=Decimal("0.9")):
     return out
 
 
-def delete(db, bucket_id, currency):
-    """Only a finished (archived) bucket can be deleted, so a stray tap never removes a live goal."""
+def delete(db, bucket_id, currency, *, confirmed=False):
+    """A live bucket needs the explicit confirm (the drawer's "Yes, delete"); a Done one is deleted from the Done list."""
     bucket = get(db, bucket_id)
     if bucket is None or bucket["currency"] != currency:
         return
-    if not bucket["archived"]:
-        raise Refused("Move it to Done first.", "active")
+    if not bucket["archived"] and not confirmed:
+        raise Refused("Confirm the delete first.", "active")
     db.execute("DELETE FROM bucket_moves WHERE bucket_id=?", (bucket_id,))
     db.execute("DELETE FROM buckets WHERE id=?", (bucket_id,))
 

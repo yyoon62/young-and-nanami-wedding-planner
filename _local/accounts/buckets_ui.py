@@ -40,7 +40,7 @@ ERRORS = {"name": "Give the bucket a short name (up to 40 characters).",
           "short": "That is more than this bucket holds.",
           "target_b": "Pick another bucket to move the money to.",
           "limit": f"At most {store.LIMIT} buckets here; delete a finished one first.",
-          "active": "Move the bucket to Done before deleting it.",
+          "active": "Confirm the delete first.",
           "gone": "That bucket no longer exists."}
 LEVELS = {"good": ("🟢", "On track"), "behind": ("🟡", "Behind"), "far": ("🔴", "Way behind"),
           "late": ("🔴", "Past due"), "done": ("✅", "Funded"), "nodate": ("⚪", "No date")}
@@ -394,6 +394,14 @@ def _drawer(db, scope, state, people, token, b, opened):
     left = (f' Its {_money(b["balance"], c)} goes back to free cash.' if b["mode"] == "share" and b["balance"] > 0 else "")
     parts.append(f'<form method="post" action="{PATH}" class="bkt-inline">{h(action="archive")}'
                  f'<button class="secondary">📦 Move to Done</button><small>{left.strip()}</small></form>')
+    entries = db.execute("SELECT COUNT(*) FROM bucket_moves WHERE bucket_id=?", (b["id"],)).fetchone()[0]
+    what = f'{escape(b["name"])}' + (f' and its {entries} entr{"y" if entries == 1 else "ies"}' if entries else "")
+    parts.append(f'<details class="bkt-delete"><summary>🗑️ Delete bucket</summary>'
+                 f'<form method="post" action="{PATH}" class="bkt-inline">{h(action="delete", confirm="1")}'
+                 f'<small>Delete <strong>{what}</strong>? This can’t be undone. The money stays in the account; '
+                 'only the label goes.</small>'
+                 '<button class="bkt-del">Yes, delete</button>'
+                 f'<a class="button secondary" href="{escape(url(scope, open_=b["id"]))}">Cancel</a></form></details>')
     return (f'<details class="bkt-drawer"{" open" if opened else ""}><summary>Manage</summary>'
             f'<div class="bkt-drawer-in">{"".join(parts)}</div></details>')
 
@@ -502,7 +510,8 @@ def info():
             '<li>Status: with a monthly plan, 🟢 if it finishes by the date, 🟡 if later but the plan covers at least half '
             'of what is needed a month, 🔴 below that. Without a plan it compares with an even path from the day you made '
             'it. 🔴 also means past its date. Interest is ignored.</li>'
-            '<li>📦 Done buckets stop claiming money; delete only from Done.</li></ul></details>')
+            '<li>📦 Done buckets stop claiming money and keep their history. 🗑️ Delete (in Manage, after a confirm) '
+            'removes the bucket and its entries; the money stays in the account.</li></ul></details>')
 
 
 # ---------------------------------------------------------------- the panel
@@ -581,7 +590,7 @@ def post(db_path, data, people, *, places, today):
                 store.set_archived(db, bucket_id, currency, action == "archive", today)
                 return 303, "", url(scope, open_=bucket_id if action == "restore" else None)
             elif action == "delete":
-                store.delete(db, bucket_id, currency)
+                store.delete(db, bucket_id, currency, confirmed=data.get("confirm") == "1")
                 return 303, "", url(scope)
             else:
                 return 422, "Unknown action.", None

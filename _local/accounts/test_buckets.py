@@ -204,6 +204,23 @@ class Actions(Base):
         self.assertEqual(self.rows("SELECT COUNT(*) FROM buckets"), [(0,)])
         self.assertEqual(self.rows("SELECT COUNT(*) FROM bucket_moves"), [(0,)])
 
+    def test_delete_a_live_bucket_from_manage_needs_the_confirm(self):
+        self.create(start="250")
+        self.create(name="TV", emoji="📺", target="1500")
+        house, tv = self.bucket_ids()
+        body = self.get(f"open={house}")
+        self.assertIn("🗑️ Delete bucket", body)
+        self.assertIn("Delete <strong>House and its 1 entry</strong>? This can’t be undone.", body)
+        self.assertIn(f'<a class="button secondary" href="/buckets?open={house}#bkt-{house}">Cancel</a>', body)
+        _, headers, _ = self.post(action="delete", bucket=house)            # no confirm: refused, nothing removed
+        self.assertEqual(self.error_of(headers["Location"]), "active")
+        self.assertEqual(self.bucket_ids(), [house, tv])
+        status, headers, _ = self.post(action="delete", bucket=house, confirm="1")
+        self.assertEqual((status, headers["Location"]), (303, "/buckets"))
+        self.assertEqual(self.bucket_ids(), [tv])
+        self.assertEqual(self.rows("SELECT COUNT(*) FROM bucket_moves WHERE bucket_id=?", (house,)), [(0,)])
+        self.assertIn("<small>💵 Free cash</small><strong>$26,500</strong>", self.get())
+
     def test_over_assigned_account_is_flagged(self):
         self.create(start="15000")
         with closing(sqlite3.connect(self.path)) as db, db:

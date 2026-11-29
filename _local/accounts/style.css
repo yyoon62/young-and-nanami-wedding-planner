@@ -717,6 +717,9 @@ details.advanced[open] > summary { margin-bottom: .5rem; }
 .bkt-moves strong { font-variant-numeric: tabular-nums; }
 .bkt-mnote { color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bkt-edit > summary { cursor: pointer; font-size: .84rem; color: var(--text-secondary); }
+.bkt-delete > summary { cursor: pointer; font-size: .84rem; color: var(--alert); width: fit-content; }
+.bkt-delete .bkt-inline { margin-top: .35rem; }
+.bkt-del { background: var(--alert); border-color: var(--alert); color: #fff; }
 .bkt-form { display: grid; gap: .5rem; margin: .4rem 0 .2rem; }
 .bkt-new .bkt-form { max-width: 40rem; }
 .bkt-field { display: grid; gap: .2rem; margin: 0; }
