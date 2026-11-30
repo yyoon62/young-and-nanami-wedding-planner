@@ -619,7 +619,8 @@ class HostedTransactionsGated(unittest.TestCase):
                 targets.add(f"/?view={view}&chart=projection")
             for target in sorted(targets):
                 response = request(self.server, target, jar=jar)
-                self.assertIn(response[0], (200, 308, 400, 404), target)
+                self.assertIn(response[0], (200, 303, 308, 400, 404) if target.startswith("/theme?") else
+                              (200, 308, 400, 404), target)       # the nav's theme switch redirects back
                 self.assert_no_sentinel(response, target)
                 visited += response[0] == 200
             # Also the projection and logo caches reached by the same session.

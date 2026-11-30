@@ -144,6 +144,28 @@ def nav(current=None):
     return f'<nav class="sitenav" aria-label="Local accounts sections">{items}</nav>'
 
 
+THEMES = ("auto", "dark", "light")
+THEME_LABELS = {"auto": "◐ Auto", "dark": "☾ Dark", "light": "☀ Light"}
+THEME_COOKIE_AGE = 400 * 24 * 3600
+SITENAV_END = re.compile(r'(<nav class="sitenav".*?)</nav>', re.S)
+
+
+def theme_link(current):
+    """The nav's theme switch: a plain link (no script) cycling Auto -> Dark -> Light."""
+    following = THEMES[(THEMES.index(current) + 1) % len(THEMES)]
+    return (f'<a class="theme-toggle" href="/theme?to={following}" title="Theme: {current} (click for {following})">'
+            f'{THEME_LABELS[current]}</a>')
+
+
+def theme_return(referer, origin):
+    """Go back to the page the toggle was clicked on, but only on this same site."""
+    parts = urlsplit(referer or "")
+    if not origin or f"{parts.scheme}://{parts.netloc}" != origin:
+        return "/"
+    target = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+    return target if target.startswith("/") and not target.startswith("//") and "\\" not in target else "/"
+
+
 def mode_banner(server):
     if getattr(server, "demo", False):
         return ('<p class="mode-banner demo" role="note"><strong>Fictional demo</strong>'
@@ -483,6 +505,10 @@ class Handler(BaseHTTPRequestHandler):
             if self.server.auth and not getattr(self.server, "transactions", False):
                 text = text.replace('<a href="/transactions">Transactions</a>', "", 1)
             text = text.replace("<main>", "<main>" + mode_banner(self.server), 1)
+            theme = self.theme()
+            if theme != "auto":
+                text = text.replace('<html lang="en">', f'<html lang="en" data-theme="{theme}">', 1)
+            text = SITENAV_END.sub(lambda m: m[1] + theme_link(theme) + "</nav>", text, count=1)
             if self.server.auth and "<main>" in text:
                 text = text.replace("</main>", self.sign_out_form() + "</main>", 1)
         body = text.encode()
@@ -535,6 +561,26 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", "0")
         self.end_headers()
+
+    def theme(self):
+        """Dark/light pinned by the nav toggle; "auto" follows the device (prefers-color-scheme)."""
+        for header in self.headers.get_all("Cookie", []):
+            for part in header.split(";"):
+                name, _, value = part.strip().partition("=")
+                if name == "theme" and value in THEMES:
+                    return value
+        return "auto"
+
+    def set_theme(self):
+        query = parse_qs(urlsplit(self.path).query)
+        theme = (query.get("to") or ["auto"])[0]
+        theme = theme if theme in THEMES else "auto"
+        secure = bool(self.server.auth and self.server.auth.config.secure)
+        cookie = (f"theme={theme}; Max-Age={0 if theme == 'auto' else THEME_COOKIE_AGE}; Path=/; SameSite=Lax"
+                  + ("; Secure" if secure else ""))
+        origin = self.server.auth.config.origin if self.server.auth else f"http://{self.headers.get('Host')}"
+        back = theme_return(self.headers.get("Referer"), origin)
+        return self.send(303, "", location=back, cookies=(cookie,))
 
     def cookie_value(self, kind):
         name = self.server.auth.config.name(kind) + "="
@@ -712,6 +758,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(403, "Local requests only.")
         if urlsplit(self.path).path == "/batch":
             return self.send(303, "", location="/")
+        if urlsplit(self.path).path == "/theme":
+            return self.set_theme()
         result = servicer_get(self.path, page=page, form=form, token=self.token)
         if result is not None:
             return self.send(*result)
