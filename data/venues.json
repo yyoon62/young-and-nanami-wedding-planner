@@ -895,5 +895,181 @@
       "photos/kilohana/05.jpg",
       "photos/kilohana/06.jpg"
     ]
+  },
+  {
+    "slug": "dazzle",
+    "name": "Restaurant Dazzle",
+    "location": "Ginza, Tokyo",
+    "area": "Japan",
+    "type": "Restaurant buyout, 9m ceilings, crystal lights",
+    "siteFee": "¥1.25M standing plan (~$8k)",
+    "estimate": "$25-40k",
+    "note": "Example. Seats 80 or 150 standing; one party a day. Relaxed party format fits our style.",
+    "links": [
+      {
+        "label": "Official",
+        "url": "https://www.huge.co.jp/en/party/dazzle"
+      },
+      {
+        "label": "More photos",
+        "url": "https://hirespace.com/Spaces/Tokyo/318741/RESTAURANT-DAZZLE/Entire-Venue/Weddings"
+      }
+    ],
+    "photos": [
+      "photos/dazzle/01.jpg",
+      "photos/dazzle/02.jpg",
+      "photos/dazzle/03.jpg",
+      "photos/dazzle/04.jpg",
+      "photos/dazzle/05.jpg",
+      "photos/dazzle/06.jpg"
+    ]
+  },
+  {
+    "slug": "sunmoon",
+    "name": "The Sun & The Moon",
+    "location": "Roppongi Hills 52F, Tokyo",
+    "area": "Japan",
+    "type": "Sky restaurant, city views",
+    "siteFee": "¥7k pp + ¥5k drinks (~$7-10k for 80)",
+    "estimate": "$22-35k",
+    "note": "Example. Seats only 60; 80 works as a standing party (holds 130). No candles.",
+    "links": [
+      {
+        "label": "Venue info",
+        "url": "https://hirespace.com/Venues/Tokyo/122033/THE-SUN-THE-MOON"
+      }
+    ],
+    "photos": [
+      "photos/sunmoon/01.jpg",
+      "photos/sunmoon/02.jpg",
+      "photos/sunmoon/03.jpg"
+    ]
+  },
+  {
+    "slug": "oceancasita",
+    "name": "Ocean Casita",
+    "location": "Sunshine 60, 59F, Ikebukuro, Tokyo",
+    "area": "Japan",
+    "type": "Sky restaurant, open kitchen",
+    "siteFee": "¥13.2k pp + ¥4.4k drinks (~$14-16k for 80)",
+    "estimate": "$30-45k",
+    "note": "Example. 220 m up; you can bring your own attire and favors.",
+    "links": [
+      {
+        "label": "Zexy",
+        "url": "https://zexy.net/wedding/c_7770033803/"
+      }
+    ],
+    "photos": [
+      "photos/oceancasita/01.jpg",
+      "photos/oceancasita/02.jpg",
+      "photos/oceancasita/03.jpg",
+      "photos/oceancasita/04.jpg"
+    ]
+  },
+  {
+    "slug": "geihinkan",
+    "name": "Yokohama Geihinkan",
+    "location": "Kannai, Yokohama",
+    "area": "Japan",
+    "type": "Guesthouse, rooftop chapel, bamboo garden",
+    "siteFee": "¥1.14M (20) + ¥16.5k/guest (~$14k for 80)",
+    "estimate": "$30-45k",
+    "note": "Example. Package format, more scripted. New bamboo-garden hall opened Aug 2026.",
+    "links": [
+      {
+        "label": "Zexy",
+        "url": "https://zexy.net/wedding/c_7770004537/"
+      },
+      {
+        "label": "More photos",
+        "url": "https://www.mwed.jp/hall/11203/photo/"
+      }
+    ],
+    "photos": [
+      "photos/geihinkan/01.jpg",
+      "photos/geihinkan/02.jpg",
+      "photos/geihinkan/03.jpg",
+      "photos/geihinkan/04.jpg",
+      "photos/geihinkan/05.jpg",
+      "photos/geihinkan/06.jpg"
+    ]
+  },
+  {
+    "slug": "forestana",
+    "name": "Forestana Karuizawa",
+    "location": "Karuizawa, Nagano",
+    "area": "Japan",
+    "type": "Forest resort, glass chapels, garden",
+    "siteFee": "~¥3.0M package for 80 (~$19.5k)",
+    "estimate": "$35-50k",
+    "note": "Example. Prince hotel resort, ~1h by shinkansen from Tokyo. Guests can stay on site.",
+    "links": [
+      {
+        "label": "Official",
+        "url": "https://www.princehotels.co.jp/karuizawa/forestana/"
+      },
+      {
+        "label": "Zexy",
+        "url": "https://zexy.net/resort/c_7770023871/"
+      }
+    ],
+    "photos": [
+      "photos/forestana/01.jpg",
+      "photos/forestana/02.jpg",
+      "photos/forestana/03.jpg",
+      "photos/forestana/04.jpg"
+    ]
+  },
+  {
+    "slug": "fstokyo",
+    "name": "Four Seasons Hotel Tokyo at Marunouchi",
+    "location": "Marunouchi, Tokyo",
+    "area": "Japan",
+    "type": "Luxury hotel, sky chapel, private dining",
+    "siteFee": "¥770k (25) + ¥70k/guest (~$30k+ for 80)",
+    "estimate": "$45-65k",
+    "note": "Example. Next to Tokyo Station; easy for overseas family. Package-locked.",
+    "links": [
+      {
+        "label": "Official",
+        "url": "https://www.fourseasons.com/tokyo/weddings/"
+      },
+      {
+        "label": "Zexy",
+        "url": "https://zexy.net/wedding/c_7770022299/"
+      }
+    ],
+    "photos": [
+      "photos/fstokyo/01.jpg",
+      "photos/fstokyo/02.jpg",
+      "photos/fstokyo/03.jpg"
+    ]
+  },
+  {
+    "slug": "fskyoto",
+    "name": "Four Seasons Hotel Kyoto",
+    "location": "Higashiyama, Kyoto",
+    "area": "Japan",
+    "type": "Luxury hotel, 800-year-old pond garden, chapel",
+    "siteFee": "¥75.9k pp minimum (~$43k+ for 80)",
+    "estimate": "$55-75k",
+    "note": "Example. Most expensive; garden photos are the draw. Shuttle from Kyoto Station.",
+    "links": [
+      {
+        "label": "Official",
+        "url": "https://www.fourseasons.com/kyoto/weddings/"
+      },
+      {
+        "label": "Zexy",
+        "url": "https://zexy.net/wedding/c_7770077250/"
+      }
+    ],
+    "photos": [
+      "photos/fskyoto/01.jpg",
+      "photos/fskyoto/02.jpg",
+      "photos/fskyoto/03.jpg",
+      "photos/fskyoto/04.jpg"
+    ]
   }
 ]

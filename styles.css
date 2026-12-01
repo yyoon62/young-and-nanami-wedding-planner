@@ -112,6 +112,7 @@ body.nowho .whochip,body.nowho .sync,body.nowho .bar,body.nowho #main,body.nowho
 .area.Boston{background:var(--sage-tint);color:var(--sage-deep)}
 .area.NYC{background:var(--rose-tint);color:var(--rose-deep)}
 .area.Hawaii{background:var(--gold-tint);color:var(--gold-deep)}
+.area.Japan{background:var(--grey-tint);color:var(--grey)}
 .loc{font-size:14px;color:var(--muted);margin:-8px 0 0}
 .facts{display:grid;grid-template-columns:1fr 1fr;gap:var(--s2)}
 .fact{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:var(--s2) var(--s3)}
