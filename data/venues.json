@@ -1071,5 +1071,145 @@
       "photos/fskyoto/03.jpg",
       "photos/fskyoto/04.jpg"
     ]
+  },
+  {
+    "slug": "happoen",
+    "name": "Happo-en",
+    "location": "Shirokanedai, Tokyo",
+    "area": "Japan",
+    "type": "Outdoor: 400-year-old Japanese garden, pond, teahouse",
+    "siteFee": "~¥4.1M package for 80 (~$26k)",
+    "estimate": "$32-45k",
+    "note": "Example (outdoor). Garden photos and strolling; chapel, Shinto or garden-view rooms. Seats up to 300.",
+    "links": [
+      {
+        "label": "Zexy (photos, plans)",
+        "url": "https://zexy.net/wedding/c_7770003009/"
+      }
+    ],
+    "photos": [
+      "photos/happoen/01.jpg",
+      "photos/happoen/02.jpg",
+      "photos/happoen/03.jpg",
+      "photos/happoen/04.jpg",
+      "photos/happoen/05.jpg",
+      "photos/happoen/06.jpg"
+    ]
+  },
+  {
+    "slug": "chinzanso",
+    "name": "Hotel Chinzanso Tokyo",
+    "location": "Mejiro, Tokyo",
+    "area": "Japan",
+    "type": "Outdoor: huge hotel garden, mist show, glass chapel",
+    "siteFee": "~¥4.8M for 80 (¥4.15M for 60 + ¥33k/guest; ~$31k)",
+    "estimate": "$38-55k",
+    "note": "Example (outdoor). Forest-like garden in central Tokyo; hotel rooms on site for family.",
+    "links": [
+      {
+        "label": "Zexy (photos, plans)",
+        "url": "https://zexy.net/wedding/c_7770041868/"
+      }
+    ],
+    "photos": [
+      "photos/chinzanso/01.jpg",
+      "photos/chinzanso/02.jpg",
+      "photos/chinzanso/03.jpg",
+      "photos/chinzanso/04.jpg",
+      "photos/chinzanso/05.jpg",
+      "photos/chinzanso/06.jpg"
+    ]
+  },
+  {
+    "slug": "sodoh",
+    "name": "The Sodoh Higashiyama Kyoto",
+    "location": "Higashiyama, Kyoto",
+    "area": "Japan",
+    "type": "Outdoor: 2,000-tsubo garden estate, pagoda views",
+    "siteFee": "~¥3.9M for 80 (¥3.31M for 50 + ¥20k/guest; ~$25k)",
+    "estimate": "$32-45k",
+    "note": "Example (outdoor). Private painter's estate, garden ceremony, views of Yasaka pagoda. No outside attire/gifts.",
+    "links": [
+      {
+        "label": "Zexy (photos, plans)",
+        "url": "https://zexy.net/wedding/c_7770009728/"
+      }
+    ],
+    "photos": [
+      "photos/sodoh/01.jpg",
+      "photos/sodoh/02.jpg",
+      "photos/sodoh/03.jpg",
+      "photos/sodoh/04.jpg",
+      "photos/sodoh/05.jpg",
+      "photos/sodoh/06.jpg"
+    ]
+  },
+  {
+    "slug": "kogenchurch",
+    "name": "Karuizawa Kogen Church (Hoshino Resorts)",
+    "location": "Karuizawa, Nagano",
+    "area": "Japan",
+    "type": "Outdoor: forest wooden church, garden terrace",
+    "siteFee": "Ceremony from ¥110k; party at Hotel Bleston Court (quote)",
+    "estimate": "$40-60k",
+    "note": "Example (outdoor). Classic forest church; seats 80. Guests stay at Hoshinoya/Bleston Court. Price low confidence.",
+    "links": [
+      {
+        "label": "Zexy (photos, plans)",
+        "url": "https://zexy.net/resort/c_7770003287/"
+      }
+    ],
+    "photos": [
+      "photos/kogenchurch/01.jpg",
+      "photos/kogenchurch/02.jpg"
+    ]
+  },
+  {
+    "slug": "rcasa",
+    "name": "R·CASA Hayama",
+    "location": "Hayama, Kanagawa",
+    "area": "Japan",
+    "type": "Outdoor: private house, garden ceremony near the sea",
+    "siteFee": "~¥3.5M for 80 est. (¥2.63M quote for 40; ~$23k)",
+    "estimate": "$30-42k",
+    "note": "Example (outdoor). Small, free-format, pets welcome, beach moments possible. Seats max 80.",
+    "links": [
+      {
+        "label": "Zexy (photos, plans)",
+        "url": "https://zexy.net/wedding/c_7770088900/"
+      }
+    ],
+    "photos": [
+      "photos/rcasa/01.jpg",
+      "photos/rcasa/02.jpg",
+      "photos/rcasa/03.jpg",
+      "photos/rcasa/04.jpg",
+      "photos/rcasa/05.jpg",
+      "photos/rcasa/06.jpg"
+    ]
+  },
+  {
+    "slug": "scapes",
+    "name": "Scapes The Suite",
+    "location": "Hayama, Kanagawa",
+    "area": "Japan",
+    "type": "Outdoor: seaside terrace, Mt. Fuji and ocean views",
+    "siteFee": "~¥3.4M for 80 (¥2.9M for 60 + ¥24k/guest; ~$22k)",
+    "estimate": "$28-40k",
+    "note": "Example (outdoor). Whole small hotel buyout; sunset over Sagami Bay. Seats up to 101.",
+    "links": [
+      {
+        "label": "Zexy (photos, plans)",
+        "url": "https://zexy.net/wedding/c_7770043982/"
+      }
+    ],
+    "photos": [
+      "photos/scapes/01.jpg",
+      "photos/scapes/02.jpg",
+      "photos/scapes/03.jpg",
+      "photos/scapes/04.jpg",
+      "photos/scapes/05.jpg",
+      "photos/scapes/06.jpg"
+    ]
   }
 ]
