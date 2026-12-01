@@ -11,11 +11,11 @@
   var asParam = new URLSearchParams(location.search).get("as");
   if (asParam && PEOPLE.indexOf(asParam) >= 0) { who = asParam; localStorage.setItem(LS_WHO, who); }
   var view = "venues";      // venues | compare | requests
-  var filter = "all";       // all | Boston | NYC | both | todo
+  var filter = "all";       // all | Boston | NYC | Hawaii | both | todo
   var sortMode = "default"; // compare sort: default | loved | cost
   var syncState = null;     // null = local only, true = synced, false = offline
   var requests = load(LS_REQ, []); // [{id, person, name, url, note, status, created}]
-  var FILTERS = ["all", "Boston", "NYC", "both", "todo"];
+  var FILTERS = ["all", "Boston", "NYC", "Hawaii", "both", "todo"];
   var VOTES = ["love", "maybe", "pass"];
   var VLABEL = { love: "Love", maybe: "Maybe", pass: "Pass" };
   var VICON = { love: "♥", maybe: "~", pass: "✕" };
@@ -73,12 +73,12 @@
   function show(v, f) {
     f = f || filter;
     if (!matches(v)) return false;
-    if (f === "Boston" || f === "NYC") return v.area === f;
+    if (f === "Boston" || f === "NYC" || f === "Hawaii") return v.area === f;
     if (f === "both") return agreement(v.slug) === "love";
     if (f === "todo") return !get(v.slug, who).vote;
     return true;
   }
-  function areaLabel(a) { return a === "NYC" ? "NYC area" : a === "Boston" ? "Boston area" : a; }
+  function areaLabel(a) { return a === "NYC" ? "NYC area" : a === "Boston" ? "Boston area" : a === "Hawaii" ? "Hawaii (example)" : a; }
 
   // ---------- sync ----------
   var SYNC_TEXT = {
@@ -519,7 +519,7 @@
     }
   }
 
-  var CHIP_LABEL = { all: "All", Boston: "Boston", NYC: "NYC", both: "♥ Both love", todo: "Not voted yet" };
+  var CHIP_LABEL = { all: "All", Boston: "Boston", NYC: "NYC", Hawaii: "Hawaii", both: "♥ Both love", todo: "Not voted yet" };
   function renderChips() {
     var box = $("chips"), sl = box.scrollLeft; box.textContent = "";
     FILTERS.forEach(function (f) {

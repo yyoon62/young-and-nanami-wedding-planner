@@ -727,5 +727,173 @@
       "photos/asawaters/05.jpg",
       "photos/asawaters/06.jpg"
     ]
+  },
+  {
+    "slug": "hawaiipolo",
+    "name": "Hawaii Polo Club",
+    "location": "Waialua (North Shore), Oahu",
+    "area": "Hawaii",
+    "type": "Oceanfront polo field, beach, tent",
+    "siteFee": "$4.5-6k reception (up to 200, tent incl.)",
+    "estimate": "$45-70k",
+    "note": "Example. Bring your own caterer; tent, tables, chairs, beach access included. No Sundays Apr-Sep (polo season).",
+    "links": [
+      {
+        "label": "More photos",
+        "url": "https://www.herecomestheguide.com/wedding-venues/hawaii/hawaii-polo-club"
+      }
+    ],
+    "photos": [
+      "photos/hawaiipolo/01.jpg",
+      "photos/hawaiipolo/02.jpg",
+      "photos/hawaiipolo/03.jpg",
+      "photos/hawaiipolo/04.jpg",
+      "photos/hawaiipolo/05.jpg",
+      "photos/hawaiipolo/06.jpg"
+    ]
+  },
+  {
+    "slug": "charmingestate",
+    "name": "The Charming Estate",
+    "location": "Kailua, Oahu",
+    "area": "Hawaii",
+    "type": "Garden estate, mountain views, all-inclusive",
+    "siteFee": "Packages from $19k (food, bar, DJ, coordination)",
+    "estimate": "$40-65k",
+    "note": "Example. All-inclusive packages keep planning simple; guest count per package not listed.",
+    "links": [
+      {
+        "label": "More photos",
+        "url": "https://www.herecomestheguide.com/wedding-venues/hawaii/the-charming-estate"
+      }
+    ],
+    "photos": [
+      "photos/charmingestate/01.jpg",
+      "photos/charmingestate/02.jpg",
+      "photos/charmingestate/03.jpg",
+      "photos/charmingestate/04.jpg",
+      "photos/charmingestate/05.jpg",
+      "photos/charmingestate/06.jpg"
+    ]
+  },
+  {
+    "slug": "turtlebay",
+    "name": "Turtle Bay Resort (Ritz-Carlton O'ahu)",
+    "location": "Kahuku (North Shore), Oahu",
+    "area": "Hawaii",
+    "type": "Beach resort, lawns",
+    "siteFee": "$10-23k site fee + 24% service",
+    "estimate": "$65-85k",
+    "note": "Example. Guests can stay on site; in-house catering only, no outside vendors.",
+    "links": [
+      {
+        "label": "More photos",
+        "url": "https://www.herecomestheguide.com/wedding-venues/hawaii/turtle-bay-resort"
+      }
+    ],
+    "photos": [
+      "photos/turtlebay/01.jpg",
+      "photos/turtlebay/02.jpg",
+      "photos/turtlebay/03.jpg",
+      "photos/turtlebay/04.jpg",
+      "photos/turtlebay/05.jpg",
+      "photos/turtlebay/06.jpg"
+    ]
+  },
+  {
+    "slug": "merrimans",
+    "name": "Merriman's Kapalua",
+    "location": "Kapalua, Maui",
+    "area": "Hawaii",
+    "type": "Oceanfront restaurant, point lawn, tent",
+    "siteFee": "$2.5k site + $7.5k F&B min; ~$150 pp",
+    "estimate": "$65-90k",
+    "note": "Example. Sunset point over Kapalua Bay; restaurant food is a highlight. Full buyout needed for 80.",
+    "links": [
+      {
+        "label": "More photos",
+        "url": "https://www.herecomestheguide.com/wedding-venues/hawaii/merrimans-kapalua"
+      }
+    ],
+    "photos": [
+      "photos/merrimans/01.jpg",
+      "photos/merrimans/02.jpg",
+      "photos/merrimans/03.jpg",
+      "photos/merrimans/04.jpg",
+      "photos/merrimans/05.jpg",
+      "photos/merrimans/06.jpg"
+    ]
+  },
+  {
+    "slug": "olowalu",
+    "name": "Olowalu Plantation House",
+    "location": "Olowalu, Maui",
+    "area": "Hawaii",
+    "type": "Plantation house, oceanfront lawn",
+    "siteFee": "$5-14k rental",
+    "estimate": "$50-75k",
+    "note": "Example. Approved caterers only, BYO alcohol, music ends 9:30 PM.",
+    "links": [
+      {
+        "label": "More photos",
+        "url": "https://www.herecomestheguide.com/wedding-venues/hawaii/olowalu-plantation-house"
+      }
+    ],
+    "photos": [
+      "photos/olowalu/01.jpg",
+      "photos/olowalu/02.jpg",
+      "photos/olowalu/03.jpg",
+      "photos/olowalu/04.jpg",
+      "photos/olowalu/05.jpg",
+      "photos/olowalu/06.jpg"
+    ]
+  },
+  {
+    "slug": "maunakea",
+    "name": "Mauna Kea Beach Hotel",
+    "location": "Kohala Coast, Big Island",
+    "area": "Hawaii",
+    "type": "Beach resort, golf-course cliff lawn",
+    "siteFee": "$15-20k F&B minimum (Mon-Thu / Fri-Sun)",
+    "estimate": "$55-80k",
+    "note": "Example. Classic resort; ceremony on the ocean-cliff golf hole. Big Island flights are fewer.",
+    "links": [
+      {
+        "label": "More photos",
+        "url": "https://www.herecomestheguide.com/wedding-venues/hawaii/mauna-kea-beach-hotel"
+      }
+    ],
+    "photos": [
+      "photos/maunakea/01.jpg",
+      "photos/maunakea/02.jpg",
+      "photos/maunakea/03.jpg",
+      "photos/maunakea/04.jpg",
+      "photos/maunakea/05.jpg",
+      "photos/maunakea/06.jpg"
+    ]
+  },
+  {
+    "slug": "kilohana",
+    "name": "Kilohana Plantation (Gaylord's)",
+    "location": "Lihue, Kauai",
+    "area": "Hawaii",
+    "type": "Plantation estate, gardens, train",
+    "siteFee": "No rental fee; food minimum (quote)",
+    "estimate": "$45-65k",
+    "note": "Example. In-house catering only. Low confidence on price.",
+    "links": [
+      {
+        "label": "More photos",
+        "url": "https://www.herecomestheguide.com/wedding-venues/hawaii/kilohana-plantation"
+      }
+    ],
+    "photos": [
+      "photos/kilohana/01.jpg",
+      "photos/kilohana/02.jpg",
+      "photos/kilohana/03.jpg",
+      "photos/kilohana/04.jpg",
+      "photos/kilohana/05.jpg",
+      "photos/kilohana/06.jpg"
+    ]
   }
 ]
