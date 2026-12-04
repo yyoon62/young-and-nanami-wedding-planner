@@ -489,7 +489,9 @@ details.advanced[open] > summary { margin-bottom: .5rem; }
 .card .tx-sum { color: var(--text); font-size: 1rem; line-height: 1.55; margin: .15rem 0 .2rem; }
 .card .tx-sum strong { display: inline; font: inherit; font-weight: 700; margin: 0; }
 .card .tx-sum { display: flex; flex-wrap: wrap; gap: 0 1.1rem; }   /* separators are the gap, never text dots at a wrap */
-.card .tx-sum > span { white-space: nowrap; }
+.card .tx-sum > a { white-space: nowrap; color: inherit; text-decoration: none; border-radius: 999px; padding: 0 .45rem; margin: 0 -.45rem; }
+.card .tx-sum > a:hover { background: var(--hover); }
+.card .tx-sum > a.is-active { background: var(--accent); color: var(--on-accent); }
 .card .tx-confirm { margin: .15rem 0 .35rem; }
 .tx-confirm a { display: inline-block; padding: .22rem .7rem; border-radius: 999px; background: var(--warn-bg); color: var(--warn-text);
   font-weight: 700; font-size: .86rem; text-decoration: none; border: 1px solid var(--warn-border); }

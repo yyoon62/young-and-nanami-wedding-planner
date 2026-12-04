@@ -37,9 +37,10 @@ from tx_classifier import (enabled as classifier_enabled, get_setting, load_key,
 TRANSACTIONS = "/transactions"
 EDIT = TRANSACTIONS + "/edit"
 SYNC = TRANSACTIONS + "/sync"
-_FILTERS = ("period", "month", "from", "to", "view", "currency", "q", "pending", "cat", "review", "min")
+_FILTERS = ("period", "month", "from", "to", "view", "currency", "q", "pending", "cat", "review", "min", "flow")
 MAX_RANGE_MONTHS = 60
 MIN_AMOUNTS = ("", "500", "1000", "5000", "10000")        # "larger than" list filters; the list only, never the totals
+FLOWS = ("", "in", "out", "net")   # the summary line's Income / Spending / Net as list filters (the rows they count)
 
 
 def month_index(month):
@@ -100,15 +101,15 @@ def _filters(data, allowed_views, default_month=None):
         if month_index(last) - month_index(first) >= MAX_RANGE_MONTHS:
             raise RouteProblem(400, f"Choose at most {MAX_RANGE_MONTHS} months.")
         month = ""
-    currency, q, pending, category, review, floor = (data.get(k, default) for k, default in
-                                                     (("currency", ""), ("q", ""), ("pending", "1"), ("cat", ""),
-                                                      ("review", ""), ("min", "")))
+    currency, q, pending, category, review, floor, flow = (data.get(k, default) for k, default in
+                                                           (("currency", ""), ("q", ""), ("pending", "1"), ("cat", ""),
+                                                            ("review", ""), ("min", ""), ("flow", "")))
     if ((currency and not CURRENCY.fullmatch(currency)) or len(q) > 100
             or (q and not q.isprintable()) or pending not in ("0", "1") or review not in ("", "1")
-            or floor not in MIN_AMOUNTS or len(category) > 48 or (category and not category.isprintable())):
+            or floor not in MIN_AMOUNTS or flow not in FLOWS or len(category) > 48 or (category and not category.isprintable())):
         raise RouteProblem(400, "Invalid transaction filter.")
     return {"period": period, "month": month, "from": first, "to": last, "view": view, "currency": currency,
-            "q": q, "pending": pending, "cat": category, "review": review, "min": floor}
+            "q": q, "pending": pending, "cat": category, "review": review, "min": floor, "flow": flow}
 
 
 def _hidden(data, **extra):
@@ -121,7 +122,7 @@ def _option(value, label, chosen):
 
 
 def _location(filters):
-    keep = {k: v for k, v in filters.items() if k not in ("month", "from", "to", "min") or v}
+    keep = {k: v for k, v in filters.items() if k not in ("month", "from", "to", "min", "flow") or v}
     if keep.get("month") or keep.get("from"):
         keep.pop("period", None)       # a month or a range of months decides; no period is written
     return TRANSACTIONS + "?" + urlencode(keep)
@@ -310,18 +311,38 @@ def _category_cell(r, f, token, categories, *, up, opened, attempt, error):
             f'{_chip_label(r)} ▾</summary>{menu}</details>')
 
 
+_FLOW_CHIP = {"in": "income (money in)", "out": "spending (money out)", "net": "the rows counted in Net"}
+
+
+def _counted(r, flow):
+    """True when the row is in the summary's figure for `flow` (the same rule as the totals in transactions.py)."""
+    if r["pending"] or r["effective_transfer"] or r["flow"] == "Review card credit":
+        return False
+    amount = Decimal(r["amount"])
+    return amount > 0 if flow == "in" else amount < 0 if flow == "out" else amount != 0
+
+
 def _summary_card(currency, t, cmp, f):
     """Opening tag + compact per-currency summary; the caller appends the bars and </article>."""
     net = sign_of(t.net, currency)
     label = "🟢 Net saved" if net > 0 else "🔴 Net overspent" if net < 0 else "⚪ Net even"
     chips = "".join(f' <span class="partial-flag" title="Only the days with synced data are counted; nothing is '
                     f'extrapolated">{escape(n)}</span>' for n in cmp.notes)
-    line = (f'<div class="tx-sum"><span title="Money in, refunds included; not verified income. Transfers between your '
-            f'own accounts are left out">💰 Income <strong>{fmt(t.credits, currency)}</strong></span> '
-            f'<span title="Money out. Pending items, transfers between your own accounts and card payments are left '
-            f'out">💸 Spending <strong>{fmt(t.spending, currency)}</strong></span> '
-            f'<span title="Income minus spending for this period; not measured savings">{label} '
-            f'<strong>{fmt(t.net, currency, absolute=True)}</strong></span></div>')
+    def item(flow, title, text):
+        """One summary figure as a toggle: lists only the rows it counts (this currency); a second click clears."""
+        active = f["flow"] == flow and f["currency"] == currency
+        href = _location(dict(f, flow="", currency="") if active else dict(f, flow=flow, currency=currency))
+        hint = "Click to show every transaction again" if active else "Click to list only these transactions"
+        return (f'<a class="tx-sum-item{" is-active" if active else ""}" href="{escape(href)}"'
+                f'{CURRENT if active else ""} title="{title}. {hint}">{text}</a>')
+
+    line = ('<div class="tx-sum">'
+            + item("in", "Money in, refunds included; not verified income. Transfers between your own accounts are "
+                   "left out", f'💰 Income <strong>{fmt(t.credits, currency)}</strong>')
+            + item("out", "Money out. Pending items, transfers between your own accounts and card payments are left "
+                   "out", f'💸 Spending <strong>{fmt(t.spending, currency)}</strong>')
+            + item("net", "Income minus spending for this period; not measured savings",
+                   f'{label} <strong>{fmt(t.net, currency, absolute=True)}</strong>') + '</div>')
     confirm = ""
     if t.review_count:
         n = t.review_count
@@ -487,6 +508,8 @@ def render_transactions(db, query, *, token, allowed_views, can_sync=False, toda
             return False
         if f["min"] and abs(Decimal(r["amount"])) <= Decimal(f["min"]):
             return False
+        if f["flow"] and not _counted(r, f["flow"]):
+            return False
         return f["review"] != "1" or r["flow"] == "Review card credit"
 
     shown_rows = [r for r in snap.rows if listed(r)]
@@ -538,6 +561,9 @@ def render_transactions(db, query, *, token, allowed_views, can_sync=False, toda
     cat_chip = (f'<p class="filter-chip">Category: {escape(f["cat"])} · '
                 f'<a href="{escape(_location(dict(f, cat="")))}">✕ Clear</a></p>'
                 if f["cat"] and f["cat"] not in shown_names else "")      # an off-legend filter (e.g. an old link)
+    flow_chip = (f'<p class="filter-chip">Showing {_FLOW_CHIP[f["flow"]]} only · '
+                 f'<a href="{escape(_location(dict(f, flow="", currency="")))}">Clear filter</a></p>'
+                 if f["flow"] else "")
     review_chip = (f'<p class="filter-chip">Showing card payments to confirm only · '
                    f'<a href="{escape(_location(dict(f, review="", currency="")))}">Clear filter</a></p>'
                    if f["review"] == "1" else "")
@@ -545,7 +571,7 @@ def render_transactions(db, query, *, token, allowed_views, can_sync=False, toda
         '<script defer src="/dashboard.js"></script>'
         '<section class="history" aria-labelledby="cash-flow"><h2 id="cash-flow">Monthly cash flow</h2>'
         + alert + moved + search + sync + '<div class="tx-tools">' + _auto_checkbox(db, f, token) + '</div>' + summary
-        + '</section><section><h2>Transactions</h2>' + cat_chip + review_chip + table
+        + '</section><section><h2>Transactions</h2>' + cat_chip + flow_chip + review_chip + table
         + info_box(coverage, can_sync=can_sync and "Household" in allowed_views,
                    categories_html=_categories_info(db, f, token)) + '</section>')
 

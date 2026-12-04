@@ -106,7 +106,7 @@ class Tabs(Fixture, unittest.TestCase):
                          html, re.S).group(1)
         self.assertEqual(re.findall(r'<input type="hidden" name="(\w+)" value="([^"]*)"', form),
                          [("period", "30d"), ("month", "2026-11"), ("from", ""), ("to", ""), ("view", "Young"),
-                          ("currency", "USD"), ("pending", "1"), ("cat", ""), ("review", ""), ("min", "")])
+                          ("currency", "USD"), ("pending", "1"), ("cat", ""), ("review", ""), ("min", ""), ("flow", "")])
         self.assertIn('<input type="search" name="q" value="shop"', form)
 
     def test_old_query_strings_still_work(self):
@@ -120,3 +120,45 @@ class Tabs(Fixture, unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SummaryFigures(Fixture, unittest.TestCase):
+    """Income / Spending / Net in the summary card are toggles that list the rows each figure counts."""
+    def setUp(self):
+        super().setUp()
+        self.account("Young bank", owner="Young")
+        self.add("Young bank", tx("pay", "2026-11-03", "3000.00", "Payroll Inc"))
+        self.add("Young bank", tx("shop", "2026-11-04", "-20.00", "Corner Shop"))
+        self.add("Young bank", tx("big", "2026-11-05", "-700.00", "Furniture Co"))
+        self.sync()
+
+    def html(self, q):
+        return render_transactions(self.db, q, token=TOKEN, allowed_views=VIEWS, today=date(2026, 11, 28))
+
+    def links(self, html):
+        return dict((label, href) for href, label in
+                    re.findall(r'<a class="tx-sum-item[^"]*" href="([^"]+)"[^>]*>(💰 Income|💸 Spending|🟢 Net saved)', html))
+
+    def test_each_figure_links_to_its_flow_and_lists_only_those_rows(self):
+        links = self.links(self.html("month=2026-11"))
+        self.assertEqual({k: query(v)["flow"] for k, v in links.items()},
+                         {"💰 Income": "in", "💸 Spending": "out", "🟢 Net saved": "net"})
+        income = self.html("month=2026-11&flow=in&currency=USD")
+        self.assertIn("Payroll Inc", income)
+        self.assertNotIn("Corner Shop", income)
+        self.assertIn("Showing income (money in) only", income)
+        spending = self.html("month=2026-11&flow=out&currency=USD&min=500")
+        self.assertIn("Furniture Co", spending)
+        self.assertNotIn("Corner Shop", spending)
+        self.assertNotIn("Payroll Inc", spending)
+
+    def test_active_figure_is_highlighted_and_a_second_click_clears(self):
+        html = self.html("month=2026-11&flow=out&currency=USD")
+        self.assertIn('class="tx-sum-item is-active"', html)
+        self.assertNotIn("flow", query(self.links(html)["💸 Spending"]))
+        self.assertEqual(query(self.links(html)["💰 Income"])["flow"], "in")
+
+    def test_unknown_flow_is_rejected(self):
+        from transactions_ui import RouteProblem
+        with self.assertRaises(RouteProblem):
+            self.html("month=2026-11&flow=sideways")
