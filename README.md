@@ -5,6 +5,7 @@ voting Love / Maybe / Pass. Votes and notes sync through a Google Sheet.
 
 ```
 index.html  styles.css  app.js     the app
+theme.js                           night mode (follows the device; nav toggle pins Dark/Light)
 config.js                          Apps Script URL + shared key
 data/venues.json                   venue facts (edit this to add venues)
 photos/<slug>/*.jpg                photos
