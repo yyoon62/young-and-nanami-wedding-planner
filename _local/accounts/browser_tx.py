@@ -119,9 +119,11 @@ class BrowserTx(unittest.TestCase):
             expect(usd.locator("a.tx-leg.is-active")).to_have_count(2)
             for i in range(page.locator("tr.acct-row").count()):
                 self.assertTrue(any(n in page.locator("tr.acct-row").nth(i).inner_text() for n in (first, second)))
+            page.wait_for_timeout(600)          # a quicker second click on the same chip counts as a double-click
             chip(first).click()                                                  # click again: remove
             expect(usd.locator("a.tx-leg.is-active")).to_have_count(1)
             expect(usd.locator("a.tx-leg.is-active")).to_contain_text(second)
+            page.wait_for_timeout(600)
             chip(first).click()
             expect(usd.locator("a.tx-leg.is-active")).to_have_count(2)
             chip(first).click(modifiers=["Alt"])                                 # Option-click: only this one
@@ -136,6 +138,15 @@ class BrowserTx(unittest.TestCase):
             chip(second).dblclick()                                              # double-click: only this one
             expect(usd.locator("a.tx-leg.is-active")).to_have_count(1)
             expect(usd.locator("a.tx-leg.is-active")).to_contain_text(second)
+            page.wait_for_timeout(600)
+            page.set_viewport_size({"width": 1280, "height": 500})
+            page.evaluate("window.scrollTo(0, 200)")
+            y = page.evaluate("window.scrollY")
+            self.assertGreater(y, 0)
+            chip(first).click()                                                  # the page reloads where it was
+            expect(usd.locator("a.tx-leg.is-active")).to_have_count(2)
+            page.wait_for_load_state("load")
+            self.assertEqual(page.evaluate("window.scrollY"), y)
             usd.locator("a.tx-sum-item", has_text="Income").click()             # the summary figures filter too
             expect(page.locator("a.tx-sum-item.is-active")).to_contain_text("Income")
             for i in range(page.locator("tr.acct-row").count()):

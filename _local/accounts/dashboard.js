@@ -97,22 +97,27 @@
   });
 })();
 
-// Accounts: a click on a tab/chip/button or a form that reloads the page keeps the scroll position, so the thing you just
-// used stays where it was instead of jumping to the top of the window (or to a #fragment).
+// Accounts and Transactions: a click on a tab/chip/button or a form that reloads the page keeps the scroll position, so
+// the thing you just used stays where it was instead of jumping to the top of the window (or to a #fragment).
 (() => {
-  const KEY = "acctScroll", home = () => location.pathname === "/";
-  const save = () => { if (home()) sessionStorage.setItem(KEY, JSON.stringify({y: window.scrollY, t: Date.now()})); };
+  const KEY = "acctScroll", kept = () => location.pathname === "/" || location.pathname === "/transactions";
+  const save = () => {
+    if (kept()) sessionStorage.setItem(KEY, JSON.stringify({y: window.scrollY, t: Date.now(), p: location.pathname}));
+  };
   document.addEventListener("submit", save, true);
   document.addEventListener("click", event => {
-    const link = event.target.closest(".owner-tabs a[href], .nw-tabs a[href], .nw-chips a[href]");
+    const link = event.target.closest(".owner-tabs a[href], .nw-tabs a[href], .nw-chips a[href], a.tx-leg[href], "
+                                      + "a.tx-sum-item[href], .tx-confirm a[href], a.filter-chip[href], .filter-chip a[href]");
     if (link && !event.metaKey && !event.ctrlKey && !event.shiftKey) save();
   }, true);
   let saved = null;
   try { saved = JSON.parse(sessionStorage.getItem(KEY) || "null"); } catch (e) { saved = null; }
   sessionStorage.removeItem(KEY);
-  if (saved && home() && Date.now() - saved.t < 15000 && !location.hash) {
+  if (saved && kept() && saved.p === location.pathname && Date.now() - saved.t < 15000 && !location.hash) {
+    if ("scrollRestoration" in history) history.scrollRestoration = "manual";
     const go = () => window.scrollTo(0, saved.y);
     go();
+    document.addEventListener("DOMContentLoaded", go, {once: true});
     window.addEventListener("load", go, {once: true});
   }
 })();
@@ -405,18 +410,24 @@
   form.addEventListener("submit", e => { if (root.classList.contains("scn-js")) { e.preventDefault(); clearTimeout(timer); refresh(); } });
 })();
 
-// Transactions: category chips are a multi-select (a click adds or removes one, via the link). Option-click, or a
-// double-click/double-tap, shows only that category (again = all), like the Projection legend. A plain click waits a
-// moment so a double-click can win; Cmd/Ctrl/Shift-click keeps the browser's own behaviour (new tab, etc.).
+// Transactions: category chips are a multi-select (a click adds or removes one, via the link, at once). Option-click, or
+// a double-click/double-tap, shows only that category (again = all), like the Projection legend. The first click of a
+// double-click has already started loading; its second click either lands on this page (detail 2) or, on a fast
+// reload, on the new one: the old chip's "only this one" link is remembered for half a second for that case.
+// Cmd/Ctrl/Shift-click keeps the browser's own behaviour (new tab, etc.).
 (() => {
-  const DOUBLE_MS = 260;
-  let timer = 0;
+  const KEY = "txChipClick", DOUBLE_MS = 500;
+  const name = chip => chip.textContent.replace(/\s+\S+\s*·.*$/, "").trim();
+  let last = null;
+  try { last = JSON.parse(sessionStorage.getItem(KEY) || "null"); } catch (e) { last = null; }
+  sessionStorage.removeItem(KEY);
   document.addEventListener("click", event => {
     const chip = event.target.closest("a.tx-leg[data-solo]");
     if (!chip || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
     event.preventDefault();
-    window.clearTimeout(timer);
     if (event.altKey || event.detail >= 2) { location.href = chip.dataset.solo; return; }
-    timer = window.setTimeout(() => { location.href = chip.href; }, DOUBLE_MS);
+    if (last && last.n === name(chip) && Date.now() - last.t < DOUBLE_MS) { location.href = last.solo; return; }
+    sessionStorage.setItem(KEY, JSON.stringify({n: name(chip), solo: chip.dataset.solo, t: Date.now()}));
+    location.href = chip.href;
   });
 })();
