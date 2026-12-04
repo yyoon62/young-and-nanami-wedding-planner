@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>House &amp; wedding planner</title>
+<meta name="theme-color" content="#f9f9f7">
+<script src="../theme.js?v=1"></script>
 <style>
   /* Colors follow the dataviz reference palette; swap the custom properties to rebrand. */
   :root { color-scheme: light dark; }
@@ -29,8 +31,11 @@
     margin: 0; background: var(--page); color: var(--text-primary);
     font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
   }
+  /* Night mode follows the device unless pinned with the nav toggle (../theme.js). */
+  :root[data-theme="light"] { color-scheme: light; }
+  :root[data-theme="dark"] { color-scheme: dark; }
   @media (prefers-color-scheme: dark) {
-    body.viz-root {
+    :root:not([data-theme="light"]) body.viz-root {
       --page:           #0d0d0d;
       --surface-1:      #1a1a19;
       --text-primary:   #f0efec;
@@ -45,6 +50,21 @@
       --series-4:       #9a7ae0;
       --series-5:       #e0589f;
     }
+  }
+  :root[data-theme="dark"] body.viz-root {
+      --page:           #0d0d0d;
+      --surface-1:      #1a1a19;
+      --text-primary:   #f0efec;
+      --text-secondary: #c3c2b7;
+      --text-muted:     #a09e97;
+      --grid:           #2c2c2a;
+      --axis:           #383835;
+      --border:         rgba(255,255,255,0.10);
+      --series-1:       #3987e5;
+      --series-2:       #d95926;
+      --series-3:       #199e70;
+      --series-4:       #9a7ae0;
+      --series-5:       #e0589f;
   }
   * { box-sizing: border-box; }
   header { max-width: 1240px; margin: 0 auto; padding: 28px 20px 8px; }
@@ -188,6 +208,8 @@
   .sitenav a { min-height: 32px; display: inline-flex; align-items: center; padding: 0 14px; border-radius: 999px; color: var(--text-secondary); text-decoration: none; font-weight: 500; }
   .sitenav a:hover { background: var(--grid); }
   .sitenav a[aria-current="page"] { background: var(--surface-1); color: var(--text-primary); font-weight: 700; box-shadow: 0 0 0 1px var(--border); }
+  .sitenav .theme-toggle { min-height: 32px; display: inline-flex; align-items: center; padding: 0 12px; border: 0; border-radius: 999px; background: transparent; color: var(--text-secondary); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+  .sitenav .theme-toggle:hover { background: var(--grid); }
 </style>
 </head>
 <body class="viz-root">

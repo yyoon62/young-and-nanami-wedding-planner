@@ -1,12 +1,33 @@
 /* Styles for the Org-Mode TODO tab — inherits warm palette variables from ../styles.css */
 
+
+/* TODO-only colours; night-mode values mirror the selectors in ../styles.css */
+:root {
+  --col-bg: rgba(255, 255, 255, .62); --line-soft: #F3ECE4; --handle: #B4A89F;
+  --next-tint: #FDEBD7; --next-ink: #A65200; --next-line: #F2CFA8;
+  --bad-line: #E7B9B6; --bad-hover: #F7CECA; --ok-hover: #D1E9D2;
+  --toast-bg: #2B2320; --toast-bad: #A3352F;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --col-bg: rgba(255, 255, 255, .03); --line-soft: #352E2A; --handle: #6F625A;
+  --next-tint: #3F2A17; --next-ink: #F2B176; --next-line: #6A4423;
+  --bad-line: #6A3430; --bad-hover: #52302C; --ok-hover: #284330;
+  --toast-bg: #4A403A; --toast-bad: #A3352F;
+} }
+:root[data-theme="dark"] {
+  --col-bg: rgba(255, 255, 255, .03); --line-soft: #352E2A; --handle: #6F625A;
+  --next-tint: #3F2A17; --next-ink: #F2B176; --next-line: #6A4423;
+  --bad-line: #6A3430; --bad-hover: #52302C; --ok-hover: #284330;
+  --toast-bg: #4A403A; --toast-bad: #A3352F;
+}
+
 .sitenav { flex-wrap: wrap; }
 
 .todo-hdr {
   position: sticky;
   top: 0;
   z-index: 10;
-  background: rgba(251, 247, 242, .94);
+  background: var(--hdr-bg);
   backdrop-filter: saturate(1.2) blur(8px);
   -webkit-backdrop-filter: saturate(1.2) blur(8px);
   border-bottom: 1px solid var(--line);
@@ -67,13 +88,13 @@
   border-color: var(--rose-strong);
   color: #fff;
 }
-.pbtn.primary:hover { background: var(--rose-deep); border-color: var(--rose-deep); }
+.pbtn.primary:hover { background: var(--btn-hover); border-color: var(--btn-hover); }
 .pbtn.danger {
   color: var(--bad);
-  border-color: #E7B9B6;
+  border-color: var(--bad-line);
   background: var(--bad-tint);
 }
-.pbtn.danger:hover { background: #F7CECA; }
+.pbtn.danger:hover { background: var(--bad-hover); }
 
 .todo-main {
   max-width: 1320px;
@@ -126,7 +147,7 @@
 .err-box {
   background: var(--bad-tint);
   color: var(--bad);
-  border: 1px solid #E7B9B6;
+  border: 1px solid var(--bad-line);
   border-radius: 10px;
   padding: 9px 12px;
   font-size: 13px;
@@ -145,7 +166,7 @@
   flex-wrap: wrap;
   background: var(--gold-tint);
   color: var(--gold-deep);
-  border: 1px solid #E5D29E;
+  border: 1px solid var(--gold-line);
   border-radius: 12px;
   padding: 8px 14px;
   margin-bottom: 12px;
@@ -234,7 +255,7 @@
 }
 
 .col {
-  background: rgba(255, 255, 255, .62);
+  background: var(--col-bg);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 12px;
@@ -287,7 +308,7 @@
   border-radius: 6px;
   text-transform: uppercase;
 }
-.kw-next { background: #FDEBD7; color: #A65200; }
+.kw-next { background: var(--next-tint); color: var(--next-ink); }
 .kw-todo { background: var(--grey-tint); color: var(--muted); }
 .kw-waiting { background: var(--gold-tint); color: var(--gold-deep); }
 .kw-done { background: var(--ok-tint); color: var(--ok); }
@@ -337,7 +358,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #B4A89F;
+  color: var(--handle);
   cursor: grab;
   touch-action: none;
   user-select: none;
@@ -396,7 +417,7 @@
   gap: 5px;
   margin-top: 8px;
   padding-top: 7px;
-  border-top: 1px solid #F3ECE4;
+  border-top: 1px solid var(--line-soft);
 }
 .cbtn {
   border: 1px solid var(--line);
@@ -412,18 +433,18 @@
 .cbtn:hover { background: var(--grey-tint); }
 .cbtn.done-btn {
   background: var(--ok-tint);
-  border-color: #BEDBBF;
+  border-color: var(--ok-line);
   color: var(--ok);
 }
-.cbtn.done-btn:hover { background: #D1E9D2; }
+.cbtn.done-btn:hover { background: var(--ok-hover); }
 .cbtn.next-btn {
-  background: #FDEBD7;
-  border-color: #F2CFA8;
-  color: #A65200;
+  background: var(--next-tint);
+  border-color: var(--next-line);
+  color: var(--next-ink);
 }
 .cbtn.wait-btn {
   background: var(--gold-tint);
-  border-color: #E7D4A1;
+  border-color: var(--gold-line);
   color: var(--gold-deep);
 }
 .cbtn.subtle {
@@ -498,7 +519,7 @@
   bottom: 20px;
   transform: translateX(-50%);
   z-index: 45;
-  background: var(--ink);
+  background: var(--toast-bg);
   color: #fff;
   padding: 9px 16px;
   border-radius: 999px;
@@ -508,7 +529,7 @@
   max-width: calc(100vw - 32px);
   text-align: center;
 }
-.toast.bad { background: var(--bad); }
+.toast.bad { background: var(--toast-bad); }
 
 /* Modals */
 .tmodal {
