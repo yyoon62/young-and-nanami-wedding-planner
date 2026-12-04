@@ -162,3 +162,50 @@ class SummaryFigures(Fixture, unittest.TestCase):
         from transactions_ui import RouteProblem
         with self.assertRaises(RouteProblem):
             self.html("month=2026-11&flow=sideways")
+
+
+class CategoryMultiSelect(Fixture, unittest.TestCase):
+    """Legend chips: a click adds or removes a category; data-solo (Option-click / double-click) = only that one."""
+    def setUp(self):
+        super().setUp()
+        self.account("Young bank", owner="Young")
+        self.add("Young bank", tx("a", "2026-11-03", "-10.00", "Corner Shop"))
+        self.add("Young bank", tx("b", "2026-11-04", "-20.00", "Gas Station"))
+        self.add("Young bank", tx("c", "2026-11-05", "-30.00", "Cafe Place"))
+        self.sync()
+        self.cat("Groceries", "Transport", "Dining")
+        for name, cat in (("Corner Shop", "Groceries"), ("Gas Station", "Transport"), ("Cafe Place", "Dining")):
+            self.post(self.row(name)["row_id"], action="category", category=cat)
+
+    def html(self, q):
+        return render_transactions(self.db, q, token=TOKEN, allowed_views=VIEWS, today=date(2026, 11, 28))
+
+    def chips(self, html):
+        return {m[3]: (query(m[1]), query(m[2]), "is-active" in m[0]) for m in re.findall(
+            r'<a class="tx-leg ([^"]*)" href="([^"]+)" data-solo="([^"]+)"[^>]*>.*?</i>\S+ ([^<]+?) <span', html)}
+
+    def test_click_adds_and_removes_categories(self):
+        chips = self.chips(self.html("month=2026-11"))
+        self.assertEqual(chips["Groceries"][0]["cat"], "Groceries")
+        two = self.html("month=2026-11&currency=USD&cat=Groceries%0ATransport")
+        self.assertIn("Corner Shop", two)
+        self.assertIn("Gas Station", two)
+        self.assertNotIn("Cafe Place", two)
+        chips = self.chips(two)
+        self.assertTrue(chips["Groceries"][2] and chips["Transport"][2] and not chips["Dining"][2])
+        self.assertEqual(chips["Groceries"][0]["cat"], "Transport")                       # deselect one
+        self.assertEqual(chips["Dining"][0]["cat"].splitlines(), ["Groceries", "Transport", "Dining"])
+
+    def test_solo_link_is_only_that_category_and_again_clears(self):
+        chips = self.chips(self.html("month=2026-11&currency=USD&cat=Groceries%0ATransport"))
+        self.assertEqual(chips["Transport"][1]["cat"], "Transport")
+        chips = self.chips(self.html("month=2026-11&currency=USD&cat=Transport"))
+        self.assertEqual(chips["Transport"][1]["cat"], "")                                 # only one -> back to all
+        self.assertEqual(chips["Transport"][0]["cat"], "")
+
+    def test_hidden_inputs_carry_the_selection(self):
+        html = self.html("month=2026-11&currency=USD&cat=Groceries%0ATransport")
+        self.assertIn('name="cat" value="Groceries&#10;Transport"', html)
+        crlf = self.html("month=2026-11&currency=USD&cat=Groceries%0D%0ATransport")    # what a form post sends
+        self.assertNotIn("Cafe Place", crlf)
+        self.assertIn("Gas Station", crlf)

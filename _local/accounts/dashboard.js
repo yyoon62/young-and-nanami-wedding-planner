@@ -404,3 +404,19 @@
   });
   form.addEventListener("submit", e => { if (root.classList.contains("scn-js")) { e.preventDefault(); clearTimeout(timer); refresh(); } });
 })();
+
+// Transactions: category chips are a multi-select (a click adds or removes one, via the link). Option-click, or a
+// double-click/double-tap, shows only that category (again = all), like the Projection legend. A plain click waits a
+// moment so a double-click can win; Cmd/Ctrl/Shift-click keeps the browser's own behaviour (new tab, etc.).
+(() => {
+  const DOUBLE_MS = 260;
+  let timer = 0;
+  document.addEventListener("click", event => {
+    const chip = event.target.closest("a.tx-leg[data-solo]");
+    if (!chip || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    event.preventDefault();
+    window.clearTimeout(timer);
+    if (event.altKey || event.detail >= 2) { location.href = chip.dataset.solo; return; }
+    timer = window.setTimeout(() => { location.href = chip.href; }, DOUBLE_MS);
+  });
+})();

@@ -40,6 +40,7 @@ SYNC = TRANSACTIONS + "/sync"
 _FILTERS = ("period", "month", "from", "to", "view", "currency", "q", "pending", "cat", "review", "min", "flow")
 MAX_RANGE_MONTHS = 60
 MIN_AMOUNTS = ("", "500", "1000", "5000", "10000")        # "larger than" list filters; the list only, never the totals
+MAX_CAT_FILTER = 64          # categories chosen at once in the legend (more than there can be)
 FLOWS = ("", "in", "out", "net")   # the summary line's Income / Spending / Net as list filters (the rows they count)
 
 
@@ -106,14 +107,18 @@ def _filters(data, allowed_views, default_month=None):
                                                             ("review", ""), ("min", ""), ("flow", "")))
     if ((currency and not CURRENCY.fullmatch(currency)) or len(q) > 100
             or (q and not q.isprintable()) or pending not in ("0", "1") or review not in ("", "1")
-            or floor not in MIN_AMOUNTS or flow not in FLOWS or len(category) > 48 or (category and not category.isprintable())):
+            or floor not in MIN_AMOUNTS or flow not in FLOWS):
         raise RouteProblem(400, "Invalid transaction filter.")
+    names = [n for n in category.splitlines() if n]      # several categories: one per line (a name has no newline)
+    if len(names) > MAX_CAT_FILTER or any(len(n) > 48 or not n.isprintable() for n in names):
+        raise RouteProblem(400, "Invalid transaction filter.")
+    category = "\n".join(dict.fromkeys(names))
     return {"period": period, "month": month, "from": first, "to": last, "view": view, "currency": currency,
             "q": q, "pending": pending, "cat": category, "review": review, "min": floor, "flow": flow}
 
 
 def _hidden(data, **extra):
-    return "".join(f'<input type="hidden" name="{name}" value="{escape(str(value))}">'
+    return "".join(f'<input type="hidden" name="{name}" value="{escape(str(value)).replace(chr(10), "&#10;")}">'
                    for name, value in (data | extra).items())
 
 
@@ -338,9 +343,9 @@ def _summary_card(currency, t, cmp, f):
 
     line = ('<div class="tx-sum">'
             + item("in", "Money in, refunds included; not verified income. Transfers between your own accounts are "
-                   "left out", f'💰 Income <strong>{fmt(t.credits, currency)}</strong>')
+                   "left out", f'💰 Income <strong>{fmt(t.credits, currency)}</strong>') + " "
             + item("out", "Money out. Pending items, transfers between your own accounts and card payments are left "
-                   "out", f'💸 Spending <strong>{fmt(t.spending, currency)}</strong>')
+                   "out", f'💸 Spending <strong>{fmt(t.spending, currency)}</strong>') + " "
             + item("net", "Income minus spending for this period; not measured savings",
                    f'{label} <strong>{fmt(t.net, currency, absolute=True)}</strong>') + '</div>')
     confirm = ""
@@ -397,6 +402,14 @@ def _moved_note(moved, f, allowed_views):
     return f'<p class="notice" role="status">{where}{show}</p>'
 
 
+def _cats(f):
+    return [n for n in f["cat"].split("\n") if n]
+
+
+def _cat_location(f, names, currency):
+    return _location(dict(f, cat="\n".join(names), currency=currency if names else ""))
+
+
 def _bars(cmp, f, totals):
     """Spending by category: ONE stacked bar, then a legend of filter chips (active one highlighted, ✕ clears it).
     The comparison with the previous period of the same length is in each chip's tooltip."""
@@ -405,12 +418,17 @@ def _bars(cmp, f, totals):
         return '<div class="acct-sub">📊 No posted spending reported.</div>'
     total = sum(cmp.current.values(), Decimal(0))
     prev_label = f"vs {cmp.prev_span.label}" if cmp.prev is not None else ""
+    chosen = _cats(f) if f["currency"] == c else []
+    folded = {n.casefold() for n in chosen}
     chips = []
     for name, amount in ordered(cmp.current):
-        active = f["cat"] == name and f["currency"] == c
-        chips.append(legend_chip(name, amount, total, c, _location(dict(f, cat=name, currency=c)), active,
-                                 tooltip(name, amount, total, c, cmp.prev, None, prev_label, "")))
-    if f["cat"] and f["currency"] == c:
+        active = name.casefold() in folded
+        toggled = [n for n in chosen if n.casefold() != name.casefold()] if active else chosen + [name]
+        alone = len(chosen) == 1 and active        # Option-click / double-click: only this one, again = all
+        chips.append(legend_chip(name, amount, total, c, _cat_location(f, toggled, c), active,
+                                 tooltip(name, amount, total, c, cmp.prev, None, prev_label, ""),
+                                 solo=_cat_location(f, [] if alone else [name], c)))
+    if chosen:
         chips.append(f'<a class="tx-leg clear" href="{escape(_location(dict(f, cat="", currency="")))}" '
                      f'title="Show every category again">✕ Clear</a>')
     return (f'<section class="bars" aria-label="Spending by category in {escape(c)}">{stacked_bar(cmp.current, c)}'
@@ -496,6 +514,7 @@ def render_transactions(db, query, *, token, allowed_views, can_sync=False, toda
 
     rows = []
     q = f["q"].casefold().strip()
+    chosen = {n.casefold() for n in _cats(f)}
 
     def listed(r):
         if f["currency"] and f["currency"] != r["currency"]:
@@ -504,7 +523,7 @@ def render_transactions(db, query, *, token, allowed_views, can_sync=False, toda
                          ("description", "payee", "category", "nickname", "institution")) \
                 and q not in _flow_label(r).casefold():
             return False
-        if f["cat"] and (r["category"] or "Uncategorized").casefold() != f["cat"].casefold():
+        if chosen and (r["category"] or "Uncategorized").casefold() not in chosen:
             return False
         if f["min"] and abs(Decimal(r["amount"])) <= Decimal(f["min"]):
             return False
@@ -558,9 +577,10 @@ def render_transactions(db, query, *, token, allowed_views, can_sync=False, toda
                   'the totals but not listed. Pick a shorter period or search to narrow it.</p>')
     alert = f'<p class="notice" role="alert">{escape(error)}</p>' if error and open_pick is None else ""
     shown_names = {n for c in comparisons.values() for n in c.current}
-    cat_chip = (f'<p class="filter-chip">Category: {escape(f["cat"])} · '
+    off_legend = [n for n in _cats(f) if n not in shown_names]
+    cat_chip = (f'<p class="filter-chip">Category: {escape(", ".join(off_legend))} · '
                 f'<a href="{escape(_location(dict(f, cat="")))}">✕ Clear</a></p>'
-                if f["cat"] and f["cat"] not in shown_names else "")      # an off-legend filter (e.g. an old link)
+                if off_legend else "")      # an off-legend filter (e.g. an old link)
     flow_chip = (f'<p class="filter-chip">Showing {_FLOW_CHIP[f["flow"]]} only · '
                  f'<a href="{escape(_location(dict(f, flow="", currency="")))}">Clear filter</a></p>'
                  if f["flow"] else "")

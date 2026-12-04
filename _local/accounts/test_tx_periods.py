@@ -84,10 +84,10 @@ class Months(Fixture, unittest.TestCase):
         self.assertIn("Spending <strong>$800.00</strong>", html)
         self.assertIn("Spending <strong>€50.00</strong>", html)
         # Click-to-filter: a plain, reversible GET link; the list shows only that category and currency.
-        link = re.search(r'<a class="tx-leg [^"]*" href="([^"]+)" title="Dining:', html).group(1).replace("&amp;", "&")
+        link = re.search(r'<a class="tx-leg [^"]*" href="([^"]+)" data-solo="[^"]*" title="Dining:', html).group(1).replace("&amp;", "&")
         self.assertEqual(parse_qs(urlsplit(link).query)["cat"], ["Dining"])
         filtered = self.html(urlsplit(link).query)
-        self.assertRegex(filtered, r'<a class="tx-leg c1 is-active" href="[^"]+" aria-current="true" title="Dining:')
+        self.assertRegex(filtered, r'<a class="tx-leg c1 is-active" href="[^"]+" data-solo="[^"]*" aria-current="true" title="Dining:')
         self.assertEqual(filtered.count('class="acct-row"'), 1)
         self.assertNotIn("Green Market</span>", filtered)
         self.assertIn("✕ Clear", filtered)
@@ -96,7 +96,7 @@ class Months(Fixture, unittest.TestCase):
         self.assertGreater(self.html(urlsplit(clear).query).count('class="acct-row"'), 3)
         # Uncategorized is its own reversible filter value.
         self.assertRegex(self.html("month=2026-11&cat=Uncategorized&currency=EUR"),
-                         r'<a class="tx-leg cu is-active" href="[^"]+" aria-current="true"')
+                         r'<a class="tx-leg cu is-active" href="[^"]+" data-solo="[^"]*" aria-current="true"')
 
     def test_partial_coverage_is_not_averaged_as_if_complete(self):
         """The 90-day first sync starts on 2026-08-30: August has 2 of 31 days and must not enter the mean."""

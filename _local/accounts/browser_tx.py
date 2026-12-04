@@ -103,6 +103,44 @@ class BrowserTx(unittest.TestCase):
             expect(page.locator("tr.tx-drawer-row details[open]")).to_have_count(1)
             expect(page.locator("[role=alert]").first).to_contain_text("already exists")
 
+    def test_category_chips_multi_select_option_click_and_double_click_show_only_one(self):
+        seed_fictional(self.path, categorize=True)
+        with block_network(allow_loopback=True), running(self.path) as origin, self.browser() as page:
+            page.goto(origin + "/transactions?month=2026-11")
+            usd = page.locator("article.tx-card", has=page.locator("small", has_text="USD"))
+            names = [c.inner_text().split(" ", 1)[1].rsplit(" $", 1)[0].strip()
+                     for c in usd.locator("a.tx-leg:not(.clear)").all()]
+            self.assertGreaterEqual(len(names), 3, names)
+            first, second = names[0], names[1]
+            chip = lambda n: usd.locator("a.tx-leg", has_text=n)
+            chip(first).click()                                                  # click: add
+            expect(usd.locator("a.tx-leg.is-active")).to_have_count(1)
+            chip(second).click()                                                 # click: add another
+            expect(usd.locator("a.tx-leg.is-active")).to_have_count(2)
+            for i in range(page.locator("tr.acct-row").count()):
+                self.assertTrue(any(n in page.locator("tr.acct-row").nth(i).inner_text() for n in (first, second)))
+            chip(first).click()                                                  # click again: remove
+            expect(usd.locator("a.tx-leg.is-active")).to_have_count(1)
+            expect(usd.locator("a.tx-leg.is-active")).to_contain_text(second)
+            chip(first).click()
+            expect(usd.locator("a.tx-leg.is-active")).to_have_count(2)
+            chip(first).click(modifiers=["Alt"])                                 # Option-click: only this one
+            expect(usd.locator("a.tx-leg.is-active")).to_have_count(1)
+            expect(usd.locator("a.tx-leg.is-active")).to_contain_text(first)
+            chip(first).click(modifiers=["Alt"])                                 # Option-click it again: all
+            expect(usd.locator("a.tx-leg.is-active")).to_have_count(0)
+            chip(second).click()
+            expect(usd.locator("a.tx-leg.is-active")).to_have_count(1)
+            chip(first).click()
+            expect(usd.locator("a.tx-leg.is-active")).to_have_count(2)
+            chip(second).dblclick()                                              # double-click: only this one
+            expect(usd.locator("a.tx-leg.is-active")).to_have_count(1)
+            expect(usd.locator("a.tx-leg.is-active")).to_contain_text(second)
+            usd.locator("a.tx-sum-item", has_text="Income").click()             # the summary figures filter too
+            expect(page.locator("a.tx-sum-item.is-active")).to_contain_text("Income")
+            for i in range(page.locator("tr.acct-row").count()):
+                self.assertNotIn("-", page.locator("tr.acct-row td.num").nth(i).inner_text())
+
     def test_filters_apply_without_a_button_and_category_click_filters_and_clears(self):
         seed_fictional(self.path, categorize=True)
         with block_network(allow_loopback=True), running(self.path) as origin, self.browser() as page:
