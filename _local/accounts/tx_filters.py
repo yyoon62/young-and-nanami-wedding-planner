@@ -76,6 +76,20 @@ def period_tabs(f, loc):
     return f'<nav class="owner-tabs tx-tabs tx-periods" aria-label="Period">{tabs}</nav>{chip}'
 
 
+def recent_months(f, loc, today):
+    """This month, last month and the one before as one-click tabs (Dec · Nov · Oct); a second click goes back to
+    the rolling periods."""
+    here = today.year * 12 + today.month - 1
+    tabs = []
+    for n in range(here, here - 3, -1):
+        m = f"{n // 12:04d}-{n % 12 + 1:02d}"
+        on = f["from"] == f["to"] == m
+        target = dict(f, month="", **{"from": "", "to": ""}) if on else dict(f, month="", **{"from": m, "to": m})
+        tabs.append(_tab(escape(month_label(m)[:3]), loc(target), on,
+                         "Back to the rolling periods" if on else month_label(m)))
+    return f'<nav class="owner-tabs tx-tabs tx-recent" aria-label="Recent months">{"".join(tabs)}</nav>'
+
+
 def _range_label(f):
     first, last = month_label(f["from"]), month_label(f["to"])
     return first if f["from"] == f["to"] else f"{first} – {last}"

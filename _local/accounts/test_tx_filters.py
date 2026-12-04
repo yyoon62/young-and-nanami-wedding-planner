@@ -209,3 +209,29 @@ class CategoryMultiSelect(Fixture, unittest.TestCase):
         crlf = self.html("month=2026-11&currency=USD&cat=Groceries%0D%0ATransport")    # what a form post sends
         self.assertNotIn("Cafe Place", crlf)
         self.assertIn("Gas Station", crlf)
+
+
+class RecentMonths(Fixture, unittest.TestCase):
+    """This month · last month · the one before as one-click tabs; a second click returns to the rolling periods."""
+    def setUp(self):
+        super().setUp()
+        self.account("Young bank", owner="Young")
+        self.add("Young bank", tx("a", "2026-11-03", "-10.00", "Corner Shop"))
+        self.sync()
+
+    def tabs(self, q):
+        html = render_transactions(self.db, q, token=TOKEN, allowed_views=VIEWS, today=date(2026, 12, 4))
+        nav = re.search(r'<nav class="owner-tabs tx-tabs tx-recent" aria-label="Recent months">(.*?)</nav>', html, re.S)
+        return re.findall(r'<a href="([^"]+)"( aria-current="page")?[^>]*>([^<]+)</a>', nav.group(1))
+
+    def test_three_latest_months_newest_first(self):
+        tabs = self.tabs("")
+        self.assertEqual([t[2] for t in tabs], ["Dec", "Nov", "Oct"])
+        self.assertEqual([(query(t[0])["from"], query(t[0])["to"]) for t in tabs],
+                         [("2026-12", "2026-12"), ("2026-11", "2026-11"), ("2026-10", "2026-10")])
+        self.assertFalse(any(t[1] for t in tabs))
+
+    def test_active_month_is_lit_and_clicks_back_to_the_period(self):
+        tabs = self.tabs("from=2026-11&to=2026-11")
+        self.assertEqual([bool(t[1]) for t in tabs], [False, True, False])
+        self.assertNotIn("from", query(tabs[1][0]))

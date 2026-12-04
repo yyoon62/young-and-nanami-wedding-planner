@@ -20,7 +20,7 @@ from html import escape as _esc  # noqa: F401
 from decimal import Decimal
 from tx_range import DEFAULT_PERIOD, PERIODS, comparisons as period_comparisons, earliest_date, resolve_span
 from tx_bars import CURRENT, legend_chip, ordered, stacked_bar, tooltip
-from tx_filters import currency_tabs, find_form, min_tabs, month_picker, pending_toggle, period_tabs, view_tabs
+from tx_filters import currency_tabs, find_form, min_tabs, month_picker, pending_toggle, period_tabs, recent_months, view_tabs
 from tx_info import info_box, notes_html
 from tx_money import fmt, fmt_exact, sign_of
 from tx_periods import month_add, month_label, spending_comparison
@@ -480,7 +480,7 @@ def render_transactions(db, query, *, token, allowed_views, can_sync=False, toda
             f'<nav class="month-nav" aria-label="Month"><a class="month-step" href="{escape(nav_args(month_add(f["month"], -1)))}" '
             f'rel="prev">← {escape(month_label(month_add(f["month"], -1)))}</a>'
             f'<strong>{escape(month_label(f["month"]))}</strong>{next_link}</nav>')
-    search = (stepper + '<div class="tx-bar">' + period_tabs(f, _location) + month_picker(f, _location, TRANSACTIONS, _hidden, today)
+    search = (stepper + '<div class="tx-bar">' + period_tabs(f, _location) + recent_months(f, _location, today) + month_picker(f, _location, TRANSACTIONS, _hidden, today)
               + view_tabs(f, allowed_views, _location) + currency_tabs(f, currencies, _location)
               + pending_toggle(f, _location) + min_tabs(f, _location)
               + find_form(f, TRANSACTIONS, _hidden) + '</div>')
