@@ -527,6 +527,19 @@
       newKeyword = "TODO";
     }
 
+    // Same-list reorder: only change position, never keyword/CLOSED/reason.
+    if (targetSec === loc.section && typeof opts.insertIndex === "number") {
+      var moved = loc.section.items.splice(loc.index, 1)[0];
+      var at = Math.max(0, Math.min(opts.insertIndex, loc.section.items.length));
+      loc.section.items.splice(at, 0, moved);
+      return {
+        ok: true,
+        item: moved,
+        changedFiles: [targetFile],
+        commitMessage: "todo: reorder — " + moved.title.slice(0, 50)
+      };
+    }
+
     var item = loc.section.items.splice(loc.index, 1)[0];
     if (item.keyword !== newKeyword) {
       item.keyword = newKeyword;

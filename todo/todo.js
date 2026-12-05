@@ -265,11 +265,18 @@
   function renderNoteNode(noteLines) {
     var wrap = document.createElement("div");
     wrap.className = "card-note";
-    noteLines.forEach(function (line) {
-      if (!line) return;
+    var lines = noteLines.filter(function (l) { return l && l.trim(); });
+    wrap.title = lines.join("\n");
+    lines.slice(0, 1).forEach(function (line) {
       var p = document.createElement("p");
+      var budget = NOTE_MAX;
       var segs = Org.parseOrgLinks(line);
       segs.forEach(function (seg) {
+        if (budget <= 0) return;
+        var full = seg.text;
+        seg = Object.assign({}, seg, { text: truncate(full, budget) });
+        budget -= full.length;
+        if (!seg.text) return;
         if (seg.type === "url") {
           var a = document.createElement("a");
           a.href = seg.target;
@@ -289,6 +296,13 @@
       wrap.appendChild(p);
     });
     return wrap;
+  }
+
+  var TITLE_MAX = 60;
+  var NOTE_MAX = 80;
+  function truncate(text, max) {
+    text = String(text || "").replace(/\s+/g, " ").trim();
+    return text.length > max ? text.slice(0, max - 1).trimEnd() + "..." : text;
   }
 
   function buildCard(item, colKey) {
@@ -315,7 +329,8 @@
 
     var title = document.createElement("div");
     title.className = "card-title";
-    title.textContent = item.title;
+    title.textContent = truncate(item.title, TITLE_MAX);
+    title.title = item.title;
     title.addEventListener("click", function () { openEditModal(item.id); });
     body.appendChild(title);
 
@@ -436,6 +451,7 @@
   }
 
   function clearDropHighlights() {
+    clearDropMarkers();
     document.querySelectorAll(".drag-over").forEach(function (el) {
       el.classList.remove("drag-over");
     });
@@ -460,6 +476,8 @@
       var offsetX = e.clientX - rect.left;
       var offsetY = e.clientY - rect.top;
       var activeDrop = null;
+      var activeZone = null;
+      var activeY = 0;
 
       function move(ev) {
         ghost.style.left = (ev.clientX - offsetX) + "px";
@@ -467,8 +485,11 @@
         clearDropHighlights();
         var el = document.elementFromPoint(ev.clientX, ev.clientY);
         var dropTarget = el ? el.closest("[data-drop-col]") : null;
+        activeZone = dropTarget;
+        activeY = ev.clientY;
         if (dropTarget) {
           activeDrop = dropTarget.dataset.dropCol;
+          showDropMarker(dropTarget, itemId, ev.clientY);
           var box = dropTarget.closest(".col") || dropTarget;
           box.classList.add("drag-over");
         } else {
@@ -487,13 +508,46 @@
         var targetCol = activeDrop;
         state.dragItemId = null;
         if (targetCol) {
-          handleMoveRequest(itemId, targetCol);
+          handleMoveRequest(itemId, targetCol, { insertIndex: dropIndexFor(activeZone, itemId, activeY) });
         }
       }
 
       window.addEventListener("pointermove", move, { passive: true });
       window.addEventListener("pointerup", end);
       window.addEventListener("pointercancel", end);
+    });
+  }
+
+  /* Index among the list's cards (excluding the dragged one) where a drop at clientY lands.
+     Only card lists have an index; dock targets return undefined (default placement). */
+  function dropIndexFor(zone, itemId, clientY) {
+    if (!zone.classList.contains("col-list")) return undefined;
+    var cards = Array.prototype.filter.call(zone.querySelectorAll(".card"), function (c) {
+      return c.dataset.itemId !== itemId;
+    });
+    var idx = 0;
+    cards.forEach(function (c) {
+      var r = c.getBoundingClientRect();
+      if (clientY > r.top + r.height / 2) idx++;
+    });
+    return idx;
+  }
+
+  function showDropMarker(zone, itemId, clientY) {
+    clearDropMarkers();
+    var idx = dropIndexFor(zone, itemId, clientY);
+    if (idx === undefined) return;
+    var cards = Array.prototype.filter.call(zone.querySelectorAll(".card"), function (c) {
+      return c.dataset.itemId !== itemId;
+    });
+    if (cards.length === 0) return;
+    if (idx < cards.length) cards[idx].classList.add("drop-before");
+    else cards[cards.length - 1].classList.add("drop-after");
+  }
+
+  function clearDropMarkers() {
+    document.querySelectorAll(".drop-before, .drop-after").forEach(function (el) {
+      el.classList.remove("drop-before", "drop-after");
     });
   }
 
@@ -505,6 +559,7 @@
         e.preventDefault();
         if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
         highlightEl.classList.add("drag-over");
+        if (state.dragItemId) showDropMarker(zone, state.dragItemId, e.clientY);
       });
       zone.addEventListener("dragleave", function (e) {
         if (!highlightEl.contains(e.relatedTarget)) {
@@ -518,7 +573,7 @@
         var itemId = state.dragItemId || (e.dataTransfer && e.dataTransfer.getData("text/plain"));
         var targetCol = zone.dataset.dropCol;
         if (itemId && targetCol) {
-          handleMoveRequest(itemId, targetCol);
+          handleMoveRequest(itemId, targetCol, { insertIndex: dropIndexFor(zone, itemId, e.clientY) });
         }
       });
     });
@@ -589,10 +644,18 @@
   }
 
   /* Move orchestration: enforces Max-3 NEXT and Waitlist reason prompt */
-  function handleMoveRequest(itemId, targetCol) {
+  function handleMoveRequest(itemId, targetCol, moveOpts) {
+    moveOpts = moveOpts || {};
     var loc = Org.findItemLocation(state, itemId);
     if (!loc) return;
     if (loc.section.kind === targetCol && !(targetCol === "done" && loc.item.keyword !== "DONE")) {
+      // Same list: a drop at a position is a reorder
+      if (typeof moveOpts.insertIndex === "number") {
+        var curIdx = loc.index;
+        if (moveOpts.insertIndex !== curIdx) {
+          commitMove(Org.fingerprintItem(loc), targetCol, { insertIndex: moveOpts.insertIndex }, "Reordered");
+        }
+      }
       return;
     }
 
@@ -616,10 +679,10 @@
       }
     }
 
-    commitMove(Org.fingerprintItem(loc), targetCol, {});
+    commitMove(Org.fingerprintItem(loc), targetCol, typeof moveOpts.insertIndex === "number" ? { insertIndex: moveOpts.insertIndex } : {});
   }
 
-  function commitMove(fp, targetCol, opts) {
+  function commitMove(fp, targetCol, opts, label) {
     var labels = {
       now: "Moved to Now",
       inbox: "Moved to Inbox",
@@ -631,7 +694,7 @@
       var id = Org.findItemByFingerprint(st, fp);
       if (!id) return { ok: false, error: "NOT_FOUND" };
       return Org.moveItem(st, id, targetCol, opts);
-    }, labels[targetCol] || "Updated");
+    }, label || labels[targetCol] || "Updated");
   }
 
   function openMaxNextSwapModal(incomingLoc, currentNow) {

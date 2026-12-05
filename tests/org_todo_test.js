@@ -108,6 +108,28 @@ test("moveItem from Now to Done marks DONE, adds CLOSED date, preserves blank li
   assert(out.indexOf("Compare distance and trailhead parking") !== -1);
 });
 
+test("reordering within a list changes only position (Waitlist and Done)", function () {
+  var state = {
+    agendaDoc: OrgTodo.parseOrgFile(SAMPLE_AGENDA, "agenda"),
+    inboxDoc: OrgTodo.parseOrgFile(SAMPLE_INBOX, "inbox")
+  };
+  var wl = OrgTodo.getBoardSummary(state).waitlist;
+  var first = wl[0];
+  var res = OrgTodo.moveItem(state, first.id, "waitlist", { insertIndex: 1 });
+  assert.strictEqual(res.ok, true);
+  assert.deepStrictEqual(res.changedFiles, ["agenda"]);
+  var titles = OrgTodo.getBoardSummary(state).waitlist.map(function (i) { return i.title; });
+  assert.strictEqual(titles[1], first.title);
+  assert.strictEqual(first.keyword, "WAITING");
+
+  var done = OrgTodo.getBoardSummary(state).done;
+  var last = done[done.length - 1];
+  OrgTodo.moveItem(state, last.id, "done", { insertIndex: 0, now: new Date(2030, 0, 1) });
+  var out = OrgTodo.serializeOrgFile(state.agendaDoc);
+  assert(out.indexOf("2030") === -1, "reorder must not rewrite CLOSED");
+  assert.strictEqual(OrgTodo.getBoardSummary(state).done[0].title, last.title);
+});
+
 test("cross-file move from Inbox to Done updates both files cleanly", function () {
   var state = {
     agendaDoc: OrgTodo.parseOrgFile(SAMPLE_AGENDA, "agenda"),

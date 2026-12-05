@@ -592,3 +592,14 @@
   .drag-dock { bottom: 12px; padding: 6px; gap: 6px; }
   .dock-target { padding: 9px 11px; font-size: 12px; }
 }
+
+/* Compact cards + reorder markers */
+.card { padding: 6px 9px; border-radius: 10px; }
+.card-title { font-size: 13.5px; line-height: 1.3; }
+.card-meta { margin-top: 3px; gap: 4px; }
+.card-note { margin-top: 3px; font-size: 12px; line-height: 1.3; }
+.card-note p { margin: 0; }
+.card-actions { margin-top: 5px; padding-top: 5px; gap: 4px; }
+.cbtn { padding: 1px 7px; min-height: 24px; font-size: 11.5px; }
+.card.drop-before { box-shadow: 0 -3px 0 0 var(--rose-deep); }
+.card.drop-after { box-shadow: 0 3px 0 0 var(--rose-deep); }
