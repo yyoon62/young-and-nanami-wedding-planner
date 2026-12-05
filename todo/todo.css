@@ -595,7 +595,7 @@
 
 /* Compact view (toggle): one line per card */
 .board-compact .card {
-  display: flex; align-items: center; gap: 4px;
+  display: flex; flex-direction: row; align-items: center; gap: 4px;
   padding: 3px 6px; border-radius: 8px;
 }
 .board-compact .card-top { flex: 1; min-width: 0; align-items: center; gap: 2px; }
@@ -616,3 +616,13 @@
 /* Reorder markers */
 .card.drop-before { box-shadow: 0 -3px 0 0 var(--rose-deep); }
 .card.drop-after { box-shadow: 0 3px 0 0 var(--rose-deep); }
+
+/* Compact + mouse: buttons appear on hover, overlaying the right edge (touch keeps them visible) */
+@media (hover: hover) {
+  .board-compact .card { position: relative; }
+  .board-compact .card-actions {
+    display: none; position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+    background: var(--card); padding-left: 6px; box-shadow: -8px 0 8px -2px var(--card);
+  }
+  .board-compact .card:hover .card-actions { display: flex; }
+}
