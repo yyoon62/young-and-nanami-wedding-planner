@@ -29,6 +29,7 @@ from account_terms import install_terms, load_terms, parse_terms, save_terms
 from projections import install_projections
 import buckets_store
 import buckets_ui
+import net_marks
 import scenarios_store
 import scenarios_ui
 import terms_ui
@@ -129,6 +130,7 @@ def init_db(path):
         install_history(db)
         install_projections(db)
         scenarios_store.install(db)
+        net_marks.install(db)
         buckets_store.install(db)
         install_transactions(db)
         install_terms(db)

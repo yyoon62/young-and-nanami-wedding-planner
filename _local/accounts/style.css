@@ -959,3 +959,7 @@ tr.rate-change td { background: var(--warn-bg); color: var(--warn-text); font-si
 .hist-chart .stack-band:hover { fill-opacity: .85; }
 .hist-estimate { margin-top: .3rem; }
 /* ==== L19b end ==== */
+/* ==== L19c: rough net worth marks (dashed line before account-level history) ==== */
+.hist-rough { stroke-dasharray: 5 4; }
+.hist-rough-note { margin-top: .3rem; }
+/* ==== L19c end ==== */

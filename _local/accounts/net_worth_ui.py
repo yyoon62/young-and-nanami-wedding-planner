@@ -9,6 +9,7 @@ import sqlite3
 from html import escape
 from urllib.parse import parse_qs, urlencode
 
+import net_marks
 from history import history_panel
 from history_chart import GROUPS, RANGES
 import projections_ui
@@ -16,6 +17,7 @@ import scenarios_ui
 from projections import available_currencies, eligible_accounts
 
 CHARTS = ("history", "projection", "scenarios")
+PEOPLE_MARKED = ("Young", "Nanami")      # a person's own view shows their rough net worth marks; the household never does
 ANCHOR = ""      # no #fragment: it jumped the clicked block to the top of the window; dashboard.js keeps the scroll instead
 KEEP = object()
 
@@ -239,7 +241,8 @@ def build(db, scope, people, *, timeline, money, has_backdated, projection=None,
     else:
         stacked = None
         if points is not None:
-            stacked = dict(points=points, info=info or {}, group=scope.group, range=scope.span,
+            marks = {c: net_marks.load(db, str(scope), c) for c in currencies} if str(scope) in PEOPLE_MARKED else {}
+            stacked = dict(points=points, info=info or {}, group=scope.group, range=scope.span, marks=marks,
                            section_for=(projection or {}).get("section_for"), controls=history_controls(scope))
         panel = account_filter(scope, names or {}) + history_panel(
             timeline, money, has_backdated=has_backdated, currency=scope.currency, chart=stacked)

@@ -133,7 +133,8 @@ def history_panel(timeline, money, *, has_backdated=False, currency=None, chart=
         if chart and len(values) >= 2:
             import history_chart
             stacked = history_chart.render(chart["points"], chart["info"], currency, money, group=chart["group"],
-                                           range_key=chart["range"], section_for=chart["section_for"])
+                                           range_key=chart["range"], section_for=chart["section_for"],
+                                           marks=chart.get("marks", {}).get(currency, ()))
         if stacked and stacked[0]:
             plot, twin = f'<p class="history-range">Range: {escape(range_label_for(values, money, currency))}</p>' + stacked[0], stacked[1]
         elif len(values) >= 2:

@@ -74,6 +74,37 @@ class Chart(unittest.TestCase):
         self.assertEqual(d["plot"]["series"][-1]["v"], [300, 300])                  # accounts 1 and 2 folded together
         self.assertNotIn("Acct <9>", markup.replace("&lt;9&gt;", ""))               # names are escaped in markup
 
+    def test_rough_marks_precede_account_history(self):
+        from datetime import date
+        from decimal import Decimal
+        marks = [(date(2025, 6, 30), Decimal("-500")), (date(2025, 12, 31), Decimal("900")), (date(2026, 3, 31), Decimal("9"))]
+        markup, twin = hc.render(POINTS, INFO, "USD", money, section_for=SECTION, marks=marks)
+        d = data(markup)
+        self.assertEqual(d["plot"]["start"], 2)                                    # two marks, then account-level vertices
+        self.assertEqual(d["plot"]["net"], [-500, 900, 1610, 1680])               # a mark after the account start (Feb 28) is dropped
+        self.assertEqual(d["plot"]["series"][0]["v"][:2], [0, 0])                  # no account detail under a mark
+        self.assertIn("hist-rough-note", markup)
+        self.assertIn("rough estimate", d["rows"][0]["when"])
+        self.assertIn("hist-rough", markup)
+        self.assertEqual(markup.count("<polygon"), 4)                              # bands only cover the account-level part
+        self.assertTrue(all(r["parts"] == [] for r in d["rows"][:2]))
+        # a short range starts from the mark held on that day, then the account-level part
+        d3 = data(hc.render(POINTS, INFO, "USD", money, section_for=SECTION, marks=marks, range_key="3m")[0])
+        self.assertEqual((d3["plot"]["start"], d3["plot"]["net"][:3]), (2, [-500, 900, 1610]))
+        # without marks nothing changes
+        self.assertNotIn("hist-rough", self.render()[0])
+
+    def test_base_accounts_that_start_late_do_not_cut_the_marks_over(self):
+        from datetime import date
+        from decimal import Decimal
+        pts = [pt(1, "2026-01-02", "10"), pt(2, "2026-01-20", "10"), pt(1, "2026-02-01", "11"), pt(2, "2026-02-01", "11"),
+               pt(3, "2026-12-01", "5")]
+        marks = [(date(2025, 12, 1), Decimal("100")), (date(2026, 1, 10), Decimal("120"))]
+        markup, _ = hc.render(pts, INFO, "USD", money, section_for=SECTION, marks=marks)
+        d = data(markup)
+        # Jan 2 (only account 1) is not the start: both base accounts are present from Jan 20; the mark of Jan 10 is kept
+        self.assertEqual(d["plot"]["net"][:3], [100, 120, 20])
+
     def test_not_enough_data_draws_nothing(self):
         self.assertEqual(hc.render(POINTS[:3], INFO, "USD", money, section_for=SECTION), ("", None))
         self.assertEqual(hc.render(POINTS, INFO, "EUR", money, section_for=SECTION), ("", None))
@@ -84,7 +115,7 @@ class Chart(unittest.TestCase):
         self.assertEqual(scope.url(), "/?range=6m&group=account")
         self.assertEqual(scope.but(span="all", group="category").url(), "/")
         self.assertEqual(scope.but(chart="projection").url(), "/?chart=projection")     # only History carries them
-        for bad in ("range=5y", "group=owner", "range=3m&range=6m"):
+        for bad in ("range=9y", "group=owner", "range=3m&range=6m"):
             with self.assertRaises(ValueError):
                 nw.parse(bad, ["Young"])
         form = nw.from_form({"nw_range": "1y", "nw_group": "account"}, ["Young"])

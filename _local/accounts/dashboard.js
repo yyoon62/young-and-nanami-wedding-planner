@@ -255,7 +255,7 @@
     };
     const redraw = () => {
       if (!pd) return;
-      const n = pd.x.length, showNet = !stackHidden.has("net");
+      const n = pd.x.length, showNet = !stackHidden.has("net"), s0 = pd.start || 0;
       let up = new Array(n).fill(0), down = new Array(n).fill(0);
       const shown = [];
       pd.series.filter(s => !stackHidden.has(s.k)).forEach(s => {
@@ -269,7 +269,7 @@
       const filtered = pd.series.some(s => stackHidden.has(s.k));
       const net = filtered ? up.map((u, i) => u + down[i]) : pd.net;
       let top = Math.max(0, ...up), bottom = Math.min(0, ...down);
-      if (showNet) { top = Math.max(top, ...net); bottom = Math.min(bottom, ...net); }
+      if (showNet) { const seen = filtered ? net.slice(s0) : net; top = Math.max(top, ...seen); bottom = Math.min(bottom, ...seen); }
       const grid = plot.querySelectorAll(".stack-grid"), yaxis = chart.querySelector(".stack-yaxis"),
             ends = chart.querySelector(".stack-ends"), over = chart.querySelector(".scn-over");
       grid.forEach(g => g.remove());
@@ -283,7 +283,7 @@
       const pts = (xs, vs) => xs.map((x, i) => x + "," + y(vs[i]));
       shown.forEach(({s, lower, upper}) => {
         const poly = plot.querySelector('polygon[data-series="' + s.k + '"]');
-        if (poly) poly.setAttribute("points", pts(pd.x, upper).concat(pts(pd.x, lower).reverse()).join(" "));
+        if (poly) poly.setAttribute("points", pts(pd.x.slice(s0), upper.slice(s0)).concat(pts(pd.x.slice(s0), lower.slice(s0)).reverse()).join(" "));
         const lo = Math.min(lower[n - 1], upper[n - 1]), hi = Math.max(lower[n - 1], upper[n - 1]);
         if ((hi - lo) / span * pd.h >= 16) {
           const mid = px((lo + hi) / 2), g = make("g", {"class": "stack-end", "data-series": s.k});
@@ -293,7 +293,10 @@
         }
       });
       const line = plot.querySelector(".stack-net");
-      if (line) line.setAttribute("points", pts(pd.x, net).join(" "));
+      const from = filtered ? s0 : Math.max(s0 - 1, 0);
+      if (line) line.setAttribute("points", pts(pd.x.slice(from), net.slice(from)).join(" "));
+      const rough = plot.querySelector(".hist-rough");
+      if (rough) { rough.setAttribute("points", pts(pd.x.slice(0, s0 + 1), net.slice(0, s0 + 1)).join(" ")); rough.classList.toggle("stack-off", filtered); }
       const before = plot.querySelector(".stack-band") || line;
       for (let t = Math.ceil(axisBottom / step - 1e-9) * step; t <= axisTop + 1e-9; t += step) {
         plot.insertBefore(make("path", {"class": "stack-grid" + (Math.abs(t) < 1e-9 ? " stack-zero" : ""),

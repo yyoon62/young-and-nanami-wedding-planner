@@ -18,7 +18,7 @@ import math
 from stack_chart import LEGEND_HINT, MIN_LABEL_PX, PLOT_PX, _nice_step, compact
 from tx_money import SYMBOLS, fmt_whole
 
-RANGES = (("3m", "3M"), ("6m", "6M"), ("ytd", "YTD"), ("1y", "1Y"), ("all", "All"))
+RANGES = (("3m", "3M"), ("6m", "6M"), ("ytd", "YTD"), ("1y", "1Y"), ("3y", "3Y"), ("5y", "5Y"), ("all", "All"))
 GROUPS = (("category", "By type"), ("account", "By account"))
 CATEGORIES = (("cash", "Cash & savings"), ("investments", "Investments"), ("retirement", "Retirement"),
               ("other", "Other assets"))
@@ -38,8 +38,8 @@ def _pretty(d):
 def _start_for(range_key, last, first):
     if range_key == "ytd":
         start = date(last.year, 1, 1)
-    elif range_key in ("3m", "6m", "1y"):
-        start = last - timedelta(days={"3m": 91, "6m": 182, "1y": 365}[range_key])
+    elif range_key in ("3m", "6m", "1y", "3y", "5y"):
+        start = last - timedelta(days={"3m": 91, "6m": 182, "1y": 365, "3y": 1096, "5y": 1826}[range_key])
     else:
         start = first
     return max(start, first)
@@ -73,6 +73,11 @@ def _source(p):
 
 def _month_ticks(first, last, span_days):
     """(date, label) ticks on month starts, evenly thinned to at most six, years shown on January and the first tick."""
+    if span_days > 730:                          # several years: one tick per year (thinned), labelled with the year
+        years = [date(y, 1, 1) for y in range(first.year, last.year + 1) if first <= date(y, 1, 1) <= last]
+        if len(years) >= 2:
+            step = -(-len(years) // 7)
+            return [(d, str(d.year)) for d in years[::step]]
     months, y, m = [], first.year, first.month
     while date(y, m, 1) <= last:
         if date(y, m, 1) >= first:
@@ -88,19 +93,32 @@ def _month_ticks(first, last, span_days):
             for i, d in enumerate(chosen)]
 
 
-def render(points, info, currency, money, *, group="category", range_key="all", section_for=None):
+def render(points, info, currency, money, *, group="category", range_key="all", section_for=None, marks=()):
     """The chart for one currency, or ("", None) when there is nothing to draw. `points`: history rows (account_id, asof,
     balance, currency, side[, source]); `info`: {account_id: (nickname, kind)}. Returns (html, data) where data has the table
     rows for the text twin: (dates, series [(key, label)], rows)."""
     snaps = _snapshots(points, currency)
     if len(snaps) < 2:
         return "", None
+    full_snaps = snaps
+    mark_value = {}
+    if marks:
+        # Rough net worth marks cover the time before account balances were saved. The account-level chart starts once
+        # the accounts that began within 45 days of the first saved date are all present, so a half-covered first few
+        # weeks does not drag the line down; marks stop where that chart starts.
+        base = {a for a in snaps[0][1]} | {a for d, st in snaps if (d - snaps[0][0]).days <= 45 for a in st}
+        begin = next(d for d, st in snaps if base <= set(st))
+        snaps = [s for s in snaps if s[0] >= begin]
+        mark_value = {d: v for d, v in marks if d < begin}
+        snaps = [(d, {}) for d in sorted(mark_value)] + snaps       # a mark is a vertex with no account detail
     first_date, last_date = snaps[0][0], snaps[-1][0]
     start = _start_for(range_key, last_date, first_date)
     kept = [s for s in snaps if s[0] >= start]
     if kept and kept[0][0] != start and start > first_date:
         carried = [s for s in snaps if s[0] < start][-1]
         kept.insert(0, (start, carried[1]))      # the range's left edge shows what was held on that day
+        if not carried[1]:
+            mark_value[start] = mark_value[carried[0]]
     if len(kept) < 2:
         return "", None
     d0, d1 = kept[0][0], kept[-1][0]
@@ -113,7 +131,7 @@ def render(points, info, currency, money, *, group="category", range_key="all", 
 
     # series: (key, label, direction). Colour follows the entity: account slots come from a fixed order, not the filter.
     if group == "account":
-        final = kept[-1][1]
+        final = full_snaps[-1][1]
         ranked = sorted(final, key=lambda a: (-final[a][0], a))
         slot_of = {a: f"acct{i + 1}" for i, a in enumerate(ranked[:SLOTS])}
         key_of = lambda a: slot_of.get(a, "acctx")
@@ -149,8 +167,9 @@ def render(points, info, currency, money, *, group="category", range_key="all", 
         up = sum((vals[k] for k, _, dr in series if dr == "up"), Decimal(0))
         down = sum((vals[k] for k, _, dr in series if dr == "down"), Decimal(0))
         rows.append((d, vals, up, down))
-        nets.append(up - down)
-        flags.append(estimate)
+        rough = not state
+        nets.append(mark_value[d] if rough else up - down)
+        flags.append("rough" if rough else estimate)
     top_value = max((up for _, _, up, _ in rows), default=Decimal(0))
     low_value = -max((down for _, _, _, down in rows), default=Decimal(0))
     top_value = max(top_value, max(nets))
@@ -167,6 +186,9 @@ def render(points, info, currency, money, *, group="category", range_key="all", 
     px = lambda v: float((axis_top - v) / height * PLOT_PX)
     xs = [1000.0 * (d - d0).days / span for d, *_ in rows]
 
+    # vertices before `s0` are rough marks (net worth only): no account detail, so no bands there
+    s0 = next((i for i, (d, st) in enumerate(kept) if st), len(kept))
+
     # bands: above zero in series order, below zero in series order
     bands, ends = [], []
     run_up = [Decimal(0)] * len(rows)
@@ -179,15 +201,20 @@ def render(points, info, currency, money, *, group="category", range_key="all", 
         else:
             lower, upper = run_down, [lo - v for lo, v in zip(run_down, values)]
             run_down = upper
-        top = " ".join(f"{x:.1f},{y_of(u):.1f}" for x, u in zip(xs, upper))
-        bottom = " ".join(f"{x:.1f},{y_of(l):.1f}" for x, l in reversed(list(zip(xs, lower))))
+        top = " ".join(f"{x:.1f},{y_of(u):.1f}" for x, u in list(zip(xs, upper))[s0:])
+        bottom = " ".join(f"{x:.1f},{y_of(l):.1f}" for x, l in reversed(list(zip(xs, lower))[s0:]))
         bands.append(f'<polygon class="stack-band stack-c-{key}" data-series="{key}" points="{top} {bottom}"/>')
         lo, hi = sorted((lower[-1], upper[-1]))
         if (hi - lo) / height * PLOT_PX >= MIN_LABEL_PX:
             mid = px((lo + hi) / 2)
             ends.append(f'<g class="stack-end" data-series="{key}"><circle class="stack-c-{key}" cx="6" cy="{mid:.1f}" r="4"/>'
                         f'<text x="16" y="{mid + 4:.1f}">{escape(label if len(label) <= 24 else label[:23] + "…")}</text></g>')
-    net_points = " ".join(f"{x:.1f},{y_of(n):.1f}" for x, n in zip(xs, nets))
+    net_points = " ".join(f"{x:.1f},{y_of(n):.1f}" for x, n in list(zip(xs, nets))[max(s0 - 1, 0):])
+    rough_line = ""
+    if s0:       # dashed: rough marks up to (and joined to) the first account-level point
+        rough_pts = " ".join(f"{x:.1f},{y_of(n):.1f}" for x, n in list(zip(xs, nets))[:s0 + 1])
+        rough_line = (f'<polyline class="stack-net hist-rough" data-series="net" vector-effect="non-scaling-stroke" '
+                      f'points="{rough_pts}"/>')
     ticks, value = [], math.ceil(float(axis_bottom) / step_y - 1e-9) * step_y
     while value <= float(axis_top) + 1e-9:
         ticks.append(value)
@@ -207,11 +234,11 @@ def render(points, info, currency, money, *, group="category", range_key="all", 
     for (d, vals, up, down), net, est in zip(rows, nets, flags):
         parts = [[label, fmt_whole(vals[k], currency), k] for k, label, dr in reversed(series) if dr == "up" and vals[k]]
         parts += [[label, fmt_whole(-vals[k], currency), k] for k, label, dr in series if dr == "down" and vals[k]]
-        table.append({"when": _pretty(d) + (" · includes estimates" if est else ""), "net": fmt_whole(net, currency),
-                      "parts": parts})
+        note = " · rough estimate" if est == "rough" else " · includes estimates" if est else ""
+        table.append({"when": _pretty(d) + note, "net": fmt_whole(net, currency), "parts": parts})
     plot = {"x": [round(x, 1) for x in xs], "h": PLOT_PX, "sym": SYMBOLS.get(currency, currency + " "),
             "series": [{"k": k, "l": l, "d": dr, "v": [float(r[1][k]) for r in rows]} for k, l, dr in series],
-            "net": [float(n) for n in nets]}
+            "net": [float(n) for n in nets], "start": s0}
     payload = escape(json.dumps({"rows": table, "years": len(rows) - 1, "plot": plot, "snap": True},
                                 separators=(",", ":")), quote=True)
     shown = [s for s in reversed(series) if s[2] == "up"] + [s for s in series if s[2] == "down"]
@@ -230,10 +257,13 @@ def render(points, info, currency, money, *, group="category", range_key="all", 
     late = max(firsts.values())
     early = sum(1 for f in firsts.values() if (late - f).days > 7)
     note = ""
-    if early < len(firsts) and d0 <= late:
+    if early < len(firsts) and d1 >= late:
         note += (f'<p class="stack-caption hist-coverage">Only {early} of {len(firsts)} accounts have history before '
                  f'{_pretty(late)}. The others are counted from their first saved date, which makes the line step up.</p>')
-    if any(flags):
+    if s0:
+        note += ('<p class="stack-caption hist-rough-note">The dashed line before the colored areas is rough net worth '
+                 'you entered by hand (no account detail).</p>')
+    if any(f is True for f in flags):
         note += ('<p class="stack-caption hist-estimate">Includes estimated values (marked in the hover details): '
                  'points between real statements were drawn as a straight line.</p>')
     html = (
@@ -246,7 +276,7 @@ def render(points, info, currency, money, *, group="category", range_key="all", 
         f'aria-labelledby="hist-title-{escape(currency)} hist-desc-{escape(currency)}">'
         f'<title id="hist-title-{escape(currency)}">{escape(currency)} net worth history</title>'
         f'<desc id="hist-desc-{escape(currency)}">{escape(summary)}</desc>{grid}{"".join(bands)}'
-        f'<polyline class="stack-net" data-series="net" vector-effect="non-scaling-stroke" points="{net_points}"/>'
+        f'{rough_line}<polyline class="stack-net" data-series="net" vector-effect="non-scaling-stroke" points="{net_points}"/>'
         '<path class="stack-cross" vector-effect="non-scaling-stroke" d="" hidden/></svg>'
         f'<svg class="stack-xaxis" width="100%" height="22" aria-hidden="true">{xlabels}</svg>'
         '<div class="stack-tip" role="status" hidden></div></div>'

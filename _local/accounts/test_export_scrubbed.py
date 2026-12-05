@@ -103,7 +103,7 @@ class Export(Base):
         # Sign-in state is not exported; the host creates its own tables at first hosted start.
         self.assertEqual(rows(self.out, "SELECT name FROM sqlite_schema WHERE name LIKE 'hosted\\_%' ESCAPE '\\'"), [])
         for line in ("accounts                       7", "balance_history", "account_terms                  1",
-                     "projection_assumptions         1", "scenarios                      1", "buckets                        1", "bucket_moves                   1", "source_links                   1", "account_transactions (4)",
+                     "projection_assumptions         1", "scenarios                      1", "buckets                        1", "bucket_moves                   1", "net_worth_marks".ljust(31) + "1", "source_links                   1", "account_transactions (4)",
                      "classifier_cache (1)", "Note: projection_assumptions may hold", "delete it after installing"):
             self.assertIn(line, result.stdout)
 
