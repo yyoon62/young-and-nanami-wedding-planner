@@ -43,9 +43,9 @@ CREATE TABLE transaction_merchant_rules (account_id INTEGER NOT NULL, source TEX
 
 
 def dump(db, tables):
-    """Rows of the tables as they were before L22, ignoring columns added later (L26 owner_override)."""
+    """Rows of the tables as they were before L22, ignoring columns added later (L26 owner_override, L19 source)."""
     def columns(table):
-        return ",".join(c[1] for c in db.execute(f"PRAGMA table_info({table})") if c[1] != "owner_override")
+        return ",".join(c[1] for c in db.execute(f"PRAGMA table_info({table})") if c[1] not in ("owner_override", "source"))
     return {t: db.execute(f"SELECT {columns(t)} FROM {t} ORDER BY 1,2,3").fetchall() for t in tables}
 
 
