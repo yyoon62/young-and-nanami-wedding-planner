@@ -10,6 +10,7 @@ from html import escape
 from urllib.parse import parse_qs, urlencode
 
 from history import history_panel
+from history_chart import GROUPS, RANGES
 import projections_ui
 import scenarios_ui
 from projections import available_currencies, eligible_accounts
@@ -22,14 +23,16 @@ KEEP = object()
 class Scope(str):
     """view + chart + currency. `str(scope)` is the view, so `scope == "Young"` and `f"{scope}"` behave as before."""
 
-    def __new__(cls, view="Household", chart="history", currency=None, accounts=frozenset()):
+    def __new__(cls, view="Household", chart="history", currency=None, accounts=frozenset(), span="all", group="category"):
         scope = super().__new__(cls, view)
         scope.chart, scope.currency, scope.accounts = chart, currency, frozenset(accounts)
+        scope.span, scope.group = span, group       # History chart: time range and grouping
         return scope
 
-    def but(self, *, view=None, chart=None, currency=KEEP, accounts=KEEP):
+    def but(self, *, view=None, chart=None, currency=KEEP, accounts=KEEP, span=None, group=None):
         out = Scope(str(self) if view is None else view, self.chart if chart is None else chart,
-                    self.currency if currency is KEEP else currency, self.accounts if accounts is KEEP else accounts)
+                    self.currency if currency is KEEP else currency, self.accounts if accounts is KEEP else accounts,
+                    self.span if span is None else span, self.group if group is None else group)
         out.db = self.db
         return out
 
@@ -59,6 +62,11 @@ class Scope(str):
             query["chart"] = self.chart
         if self.accounts:
             query["acct"] = _ids(self.accounts)
+        if self.chart == "history":
+            if self.span != "all":
+                query["range"] = self.span
+            if self.group != "category":
+                query["group"] = self.group
         return "/" + ("?" + urlencode(query) if query else "") + (ANCHOR if anchor else "")
 
 
@@ -90,7 +98,12 @@ def parse(query, people):
     accounts = _parse_ids(acct[0]) if len(acct) == 1 else None
     if accounts is None:
         raise ValueError("Unknown account filter.")
-    scope = Scope(view[0], chart[0], currency[0] if currency else None, accounts)
+    span, group = values.get("range", ["all"]), values.get("group", ["category"])
+    if len(span) != 1 or span[0] not in dict(RANGES):
+        raise ValueError("Unknown time range.")
+    if len(group) != 1 or group[0] not in dict(GROUPS):
+        raise ValueError("Unknown grouping.")
+    scope = Scope(view[0], chart[0], currency[0] if currency else None, accounts, span[0], group[0])
     scope.params = {k: v[0] for k, v in values.items() if v}
     return scope
 
@@ -100,8 +113,10 @@ def from_form(data, people, db_path=None):
     view = data.get("view", "Household")
     chart, currency = data.get("nw_chart", "history"), data.get("nw_currency", "")
     accounts = _parse_ids(data.get("nw_acct", "")) or frozenset()
+    span, group = data.get("nw_range", "all"), data.get("nw_group", "category")
     scope = Scope(view if view in ("Household", *people) else "Household", chart if chart in CHARTS else "history",
-                  currency if re.fullmatch("[A-Z]{3}", currency) else None, accounts)
+                  currency if re.fullmatch("[A-Z]{3}", currency) else None, accounts,
+                  span if span in dict(RANGES) else "all", group if group in dict(GROUPS) else "category")
     scope.db = db_path
     return scope
 
@@ -116,6 +131,10 @@ def hidden(view):
             out += f'<input type="hidden" name="nw_currency" value="{escape(view.currency)}">'
         if view.accounts:
             out += f'<input type="hidden" name="nw_acct" value="{_ids(view.accounts)}">'
+        if view.chart == "history" and view.span != "all":
+            out += f'<input type="hidden" name="nw_range" value="{escape(view.span)}">'
+        if view.chart == "history" and view.group != "category":
+            out += f'<input type="hidden" name="nw_group" value="{escape(view.group)}">'
     return out
 
 
@@ -143,6 +162,16 @@ def _chips(scope, currencies):
         f'<a href="{escape(scope.but(currency=code).url(anchor=True))}"'
         + (' aria-current="page"' if code == chosen else "") + f'>{escape(label)}</a>' for label, code in items)
     return f'<nav class="owner-tabs nw-chips" aria-label="Currency">{links}</nav>'
+
+
+def history_controls(scope):
+    """Time range and grouping chips above the History chart (plain links; the page reloads with the new choice)."""
+    def chips(label, options, current, make):
+        links = "".join(f'<a href="{escape(make(code).url())}"' + (' aria-current="page"' if code == current else "")
+                        + f'>{escape(text)}</a>' for code, text in options)
+        return f'<nav class="owner-tabs nw-chips hist-chips" aria-label="{label}">{links}</nav>'
+    return ('<div class="hist-controls">' + chips("Time range", RANGES, scope.span, lambda c: scope.but(span=c))
+            + chips("Group by", GROUPS, scope.group, lambda c: scope.but(group=c)) + '</div>')
 
 
 def owner_links(db, scope, people):
@@ -191,7 +220,8 @@ class Net:
         self.links, self.html, self.currencies = links, html, currencies
 
 
-def build(db, scope, people, *, timeline, money, has_backdated, projection=None, form_state=None, names=None):
+def build(db, scope, people, *, timeline, money, has_backdated, projection=None, form_state=None, names=None,
+          points=None, info=None):
     """Everything the Accounts page needs above the table. ValueError(message) if the currency is not in this view.
 
     The Projection panel is built only when that tab is open. `projection` = the server-side inputs it needs
@@ -207,8 +237,12 @@ def build(db, scope, people, *, timeline, money, has_backdated, projection=None,
         panel = scenarios_ui.build(db, scope, scope.currency or scenarios_ui.default_currency(currencies), scope.params,
                                     **scenarios_args(projection))
     else:
+        stacked = None
+        if points is not None:
+            stacked = dict(points=points, info=info or {}, group=scope.group, range=scope.span,
+                           section_for=(projection or {}).get("section_for"), controls=history_controls(scope))
         panel = account_filter(scope, names or {}) + history_panel(
-            timeline, money, has_backdated=has_backdated, currency=scope.currency)
+            timeline, money, has_backdated=has_backdated, currency=scope.currency, chart=stacked)
     html = (f'<div id="net-worth" class="nw"><div class="nw-bar">{_tabs(scope)}{_chips(scope, currencies)}</div>'
             f'{panel}</div>')
     return Net(owner_links(db, scope, people), html, currencies)

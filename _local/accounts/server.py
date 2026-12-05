@@ -718,6 +718,7 @@ class Handler(BaseHTTPRequestHandler):
                 net = net_worth_ui.build(
                     db, scope, PEOPLE, timeline=net_worth(points), money=money, form_state=form_state, names=names,
                     has_backdated=any(p["asof"] > p["current_asof"] for p in points),
+                    points=points, info={r["id"]: (r["nickname"], r["kind"]) for r in rows},
                     projection=dict(token=self.token, section_for=section_for, places=places, today=date.today(),
                                     suggestions=not self.server.auth, scenario_suggestions=self.tx_enabled()))
             except ValueError as exc:

@@ -169,7 +169,7 @@ class HistoryFlow(unittest.TestCase):
                 self.assertNotIn('class="history-backdated"', html)
                 for currency, points in zip(("USD", "JPY"), expected):
                     self.assertEqual(table(html, currency), [(DAY + d, v) for d, v in points])
-                self.assertEqual(html.count('class="history-plot"'), sum(len(points) >= 2 for points in expected))
+                self.assertEqual(html.count('class="stack-chart hist-chart"'), sum(len(points) >= 2 for points in expected))
             # Today's owner reassignment is retroactive; ownerless rows only appear in Household.
             self.assertEqual(request(server, "/owner/1", owner="Young")[0], 303)
             self.assertEqual(table(request(server, "/?view=Young")[1], "USD"), [(DAY + "03", "USD -20.00")])
@@ -205,14 +205,14 @@ class HistoryFlow(unittest.TestCase):
                                                   (DAY + "03", "No included balance")])
             self.assertEqual(table(html, "JPY"), [(DAY + "03", "JPY 0")])  # zero isn't absence
             self.assertIn("No included balance on <time>2024-11-03</time>", html)
-            self.assertNotIn('class="history-plot"', html)
+            self.assertNotIn('class="stack-chart hist-chart"', html)
             self.assertEqual(request(server, "/edit/1", **dict(BASE, asof=DAY + "05", balance=huge))[0], 303)
             self.assertEqual(request(server, "/new", **dict(BASE, asof=DAY + "05", side="debt",
                                                            balance="999999999999999.98"))[0], 303)
             html = request(server)[1]
             self.assertEqual(table(html, "USD")[-1], (DAY + "05", "USD 0.01"))
             self.assertEqual(table(html, "JPY")[-1], (DAY + "05", "No included balance"))
-            self.assertIn('d="M6.00 10.00 H300.00 M594.00 118.00"', html)
+            self.assertEqual(html.count('class="stack-chart hist-chart"'), 1)      # USD only; one JPY point draws no chart
             # Backdated manual save changes current snapshot, not the retained later point.
             self.assertEqual(request(server, "/edit/1", **dict(BASE, asof=DAY + "01", balance="10"))[0], 303)
             html = request(server)[1]

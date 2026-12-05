@@ -98,7 +98,8 @@ def sparkline(series, label):
             f'</svg><div class="history-dates"><time>{series[0][0]}</time><time>{series[-1][0]}</time></div>')
 
 
-def history_panel(timeline, money, *, has_backdated=False, currency=None):
+def history_panel(timeline, money, *, has_backdated=False, currency=None, chart=None):
+    """`chart`: None for the plain trend line, or dict(points, info, group, range, section_for, controls) for the stacked chart."""
     intro = (
         '<section class="history" aria-labelledby="history-heading"><h2 id="history-heading">Net worth history</h2>'
         '<p>Past totals use today’s owners and exclusions. Each account starts at its first saved date; '
@@ -118,6 +119,7 @@ def history_panel(timeline, money, *, has_backdated=False, currency=None):
             first_seen.setdefault(currency, i)
 
     panels = []
+    controls = chart["controls"] if chart else ""
     for currency, first in sorted(first_seen.items()):
         if only and currency != only:
             continue        # a chosen currency chip shows just that series
@@ -127,7 +129,14 @@ def history_panel(timeline, money, *, has_backdated=False, currency=None):
         last_date, last_amount = series[-1]
         latest = (f'<strong>{escape(money(last_amount, currency))}</strong> as of <time>{last_date}</time>'
                   if last_amount is not None else f'No included balance on <time>{last_date}</time>')
-        if len(values) >= 2:
+        stacked = None
+        if chart and len(values) >= 2:
+            import history_chart
+            stacked = history_chart.render(chart["points"], chart["info"], currency, money, group=chart["group"],
+                                           range_key=chart["range"], section_for=chart["section_for"])
+        if stacked and stacked[0]:
+            plot, twin = f'<p class="history-range">Range: {escape(range_label_for(values, money, currency))}</p>' + stacked[0], stacked[1]
+        elif len(values) >= 2:
             plot = sparkline(series, label)
             hi, lo = escape(money(max(values), currency)), escape(money(min(values), currency))
             if lo != hi:
@@ -142,16 +151,32 @@ def history_panel(timeline, money, *, has_backdated=False, currency=None):
             f'<td>{escape(money(amount, currency)) if amount is not None else "No included balance"}</td></tr>'
             for asof, amount in series
         )
+        table = (f'<table class="history-table"><caption>{label} net worth by saved date</caption>'
+                 f'<thead><tr><th scope="col">As of</th><th scope="col">Net worth</th></tr></thead>'
+                 f'<tbody>{rows}</tbody></table>')
+        if stacked and stacked[0]:       # the chart's text twin: the same dates, split the way the chart splits them
+            names, data = stacked[1]
+            head = "".join(f'<th scope="col">{escape(n)}</th>' for _, n, _ in names)
+            body = "".join(
+                f'<tr><th scope="row"><time>{d.isoformat()}</time></th>'
+                + "".join(f'<td>{escape(money(-vals[k] if dr == "down" else vals[k], currency))}</td>' for k, _, dr in names)
+                + f'<td>{escape(money(net, currency))}{" ≈" if est else ""}</td></tr>' for d, vals, net, est in data)
+            table += (f'<table class="history-table history-breakdown"><caption>{label} chart values by saved date '
+                      f'(≈ = includes estimates)</caption><thead><tr><th scope="col">As of</th>{head}'
+                      f'<th scope="col">Net worth</th></tr></thead><tbody>{body}</tbody></table>')
         panels.append(
             f'<section class="history-series"><h3>{label} net worth</h3><p class="history-latest">{latest}</p>'
-            f'{plot}<details><summary>Show {label} dated totals</summary>'
-            f'<table class="history-table"><caption>{label} net worth by saved date</caption>'
-            f'<thead><tr><th scope="col">As of</th><th scope="col">Net worth</th></tr></thead>'
-            f'<tbody>{rows}</tbody></table></details></section>'
+            f'{controls if stacked and stacked[0] else ""}{plot}<details><summary>Show {label} dated totals</summary>'
+            f'{table}</details></section>'
         )
     if not panels:
         return intro + '<p>No dated balances in this currency yet.</p></section>'
     return intro + '<div class="history-series-group">' + "".join(panels) + "</div></section>"
+
+
+def range_label_for(values, money, currency):
+    hi, lo = money(max(values), currency), money(min(values), currency)
+    return f"{lo} to {hi}" if lo != hi else f"flat at {lo}"
 
 
 def series_for(timeline, currency):

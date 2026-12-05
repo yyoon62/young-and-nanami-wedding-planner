@@ -12,6 +12,7 @@ from urllib.parse import urlencode
 from unittest import mock
 
 import history
+import net_worth_ui
 import l29_golden
 import projections_ui
 import server
@@ -373,7 +374,10 @@ class Scoping(Base):
             db.row_factory = sqlite3.Row
             points = db.execute("""SELECT h.*, a.asof AS current_asof FROM balance_history h JOIN accounts a
                 ON a.id=h.account_id WHERE a.excluded=0 ORDER BY h.asof, h.account_id""").fetchall()
-        expected = history.history_panel(history.net_worth(points), server.money,
+            info = {r["id"]: (r["nickname"], r["kind"]) for r in db.execute("SELECT id, nickname, kind FROM accounts")}
+        chart = dict(points=points, info=info, group="category", range="all", section_for=server.section_for,
+                     controls=net_worth_ui.history_controls(net_worth_ui.Scope()))
+        expected = history.history_panel(history.net_worth(points), server.money, chart=chart,
                                          has_backdated=any(p["asof"] > p["current_asof"] for p in points))
         self.assertIn(expected, html)
         self.assertLess(html.index('aria-label="Net worth chart"'), html.index('id="history-heading"'))

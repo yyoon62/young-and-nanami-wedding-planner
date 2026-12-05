@@ -199,6 +199,9 @@
           col = chart.querySelector(".stack-plotcol");
     if (!plot || !cross || !tip || !col || !data.years) return;
     let current = data.years;
+    // History: samples sit on real dates, so the crosshair uses their own x positions (index = nearest sample).
+    const snap = !!(data.snap && data.plot && data.plot.x.length === data.rows.length);
+    const at = i => snap ? data.plot.x[i] : 1000 * i / data.years;
     const row = (cls, name, value, strong) => {
       const line = document.createElement("div"), label = document.createElement("span"), figure = document.createElement("strong");
       line.className = "stack-tip-row";
@@ -214,7 +217,7 @@
       current = year;
       const entry = data.rows[year];
       if (!entry) return;
-      cross.setAttribute("d", "M" + (1000 * year / data.years) + " 0V1000");
+      cross.setAttribute("d", "M" + at(year) + " 0V1000");
       cross.removeAttribute("hidden");
       const head = document.createElement("div");
       head.className = "stack-tip-head";
@@ -223,10 +226,10 @@
       const filtered = data.plot && data.plot.series.some(s => stackHidden.has(s.k));
       if (!stackHidden.has("net") && !filtered) tip.append(row("stack-tline", "Net worth", entry.net));
       entry.parts.filter(p => !stackHidden.has(p[2])).forEach(([name, value, key]) => {
-        tip.append(row("stack-tkey" + (/^[a-z]+$/.test(key) ? " stack-c-" + key : ""), name, value));
+        tip.append(row("stack-tkey" + (/^[a-z][a-z0-9]*$/.test(key) ? " stack-c-" + key : ""), name, value));
       });
       tip.hidden = false;
-      const width = col.getBoundingClientRect().width, x = width * year / data.years, w = tip.offsetWidth;
+      const width = col.getBoundingClientRect().width, x = width * at(year) / 1000, w = tip.offsetWidth;
       tip.style.left = Math.max(0, Math.min(width - w, x > width / 2 ? x - w - 12 : x + 12)) + "px";
       live.textContent = entry.when + (stackHidden.has("net") || filtered ? ": " : ": net worth " + entry.net + ". ") + entry.parts.filter(p => !stackHidden.has(p[2])).map(p => p[0] + " " + p[1]).join(", ") + ".";
     }
@@ -327,7 +330,14 @@
     }));
     apply();
     if (stackHidden.size) redraw();
-    const year = e => { const r = plot.getBoundingClientRect(); return Math.round(data.years * (e.clientX - r.left) / r.width); };
+    const year = e => {
+      const r = plot.getBoundingClientRect(), frac = (e.clientX - r.left) / r.width;
+      if (!snap) return Math.round(data.years * frac);
+      const xs = data.plot.x, target = 1000 * frac;
+      let best = 0;
+      for (let i = 1; i < xs.length; i++) if (Math.abs(xs[i] - target) < Math.abs(xs[best] - target)) best = i;
+      return best;
+    };
     plot.addEventListener("pointermove", e => show(year(e)));
     plot.addEventListener("pointerdown", e => show(year(e)));
     plot.addEventListener("pointerleave", hide);

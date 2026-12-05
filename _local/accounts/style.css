@@ -931,3 +931,31 @@ tr.rate-change td { background: var(--warn-bg); color: var(--warn-text); font-si
   .nw-suggest { padding: .5rem .7rem; }
 }
 /* ==== L29 end ==== */
+/* ==== L19b start: History = stacked-area chart (by type or by account) with range and grouping chips ==== */
+.stack-c-acct1, .stack-c-acct1d { --k: #2a78d6; } .stack-c-acct2, .stack-c-acct2d { --k: #eb6834; }
+.stack-c-acct3, .stack-c-acct3d { --k: #1baf7a; } .stack-c-acct4, .stack-c-acct4d { --k: #eda100; }
+.stack-c-acct5, .stack-c-acct5d { --k: #e87ba4; } .stack-c-acct6, .stack-c-acct6d { --k: #008300; }
+.stack-c-acct7, .stack-c-acct7d { --k: #6250d6; } .stack-c-acctx, .stack-c-acctxd { --k: #898781; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme=light]) .stack-c-acct1, :root:not([data-theme=light]) .stack-c-acct1d { --k: #3987e5; }
+  :root:not([data-theme=light]) .stack-c-acct2, :root:not([data-theme=light]) .stack-c-acct2d { --k: #d95926; }
+  :root:not([data-theme=light]) .stack-c-acct3, :root:not([data-theme=light]) .stack-c-acct3d { --k: #199e70; }
+  :root:not([data-theme=light]) .stack-c-acct4, :root:not([data-theme=light]) .stack-c-acct4d { --k: #c98500; }
+  :root:not([data-theme=light]) .stack-c-acct5, :root:not([data-theme=light]) .stack-c-acct5d { --k: #d55181; }
+  :root:not([data-theme=light]) .stack-c-acct6, :root:not([data-theme=light]) .stack-c-acct6d { --k: #0ca30c; }
+  :root:not([data-theme=light]) .stack-c-acct7, :root:not([data-theme=light]) .stack-c-acct7d { --k: #9085e9; }
+}
+:root[data-theme=dark] .stack-c-acct1, :root[data-theme=dark] .stack-c-acct1d { --k: #3987e5; }
+:root[data-theme=dark] .stack-c-acct2, :root[data-theme=dark] .stack-c-acct2d { --k: #d95926; }
+:root[data-theme=dark] .stack-c-acct3, :root[data-theme=dark] .stack-c-acct3d { --k: #199e70; }
+:root[data-theme=dark] .stack-c-acct4, :root[data-theme=dark] .stack-c-acct4d { --k: #c98500; }
+:root[data-theme=dark] .stack-c-acct5, :root[data-theme=dark] .stack-c-acct5d { --k: #d55181; }
+:root[data-theme=dark] .stack-c-acct6, :root[data-theme=dark] .stack-c-acct6d { --k: #0ca30c; }
+:root[data-theme=dark] .stack-c-acct7, :root[data-theme=dark] .stack-c-acct7d { --k: #9085e9; }
+.hist-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem 1rem; margin: .2rem 0 .6rem; }
+.hist-chips a { font-size: .85rem; min-height: 30px; line-height: 18px; padding: .25rem .8rem; }
+.hist-chart .stack-xaxis { overflow: visible; }
+.hist-chart .stack-band { fill-opacity: .72; }
+.hist-chart .stack-band:hover { fill-opacity: .85; }
+.hist-estimate { margin-top: .3rem; }
+/* ==== L19b end ==== */
