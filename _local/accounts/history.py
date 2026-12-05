@@ -12,6 +12,9 @@ def install(db):
         currency TEXT NOT NULL, side TEXT NOT NULL CHECK(side IN ('asset','debt')),
         recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
         UNIQUE(account_id, asof))""")
+    # Rows imported from statements are tagged 'backfill' (deploy/backfill_history.py) so they can be undone.
+    if "source" not in {r[1] for r in db.execute("PRAGMA table_info(balance_history)")}:
+        db.execute("ALTER TABLE balance_history ADD COLUMN source TEXT")
     db.execute("""INSERT INTO balance_history (account_id, asof, balance, currency, side)
         SELECT id, asof, balance, currency, side FROM accounts WHERE true
         ON CONFLICT(account_id, asof) DO NOTHING""")
