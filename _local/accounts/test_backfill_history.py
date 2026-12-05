@@ -87,6 +87,16 @@ class Backfill(unittest.TestCase):
                                        (1, "2026-11-20", "500.00", "asset", None),
                                        (2, "2026-11-20", "80.00", "debt", None)])
 
+    def test_estimate_source_and_scoped_undo(self):
+        self.run_cli("account,asof,balance\nChecking,2026-03-31,10\n", "--apply", "--source", "estimate")
+        self.run_cli("account,asof,balance\nChecking,2026-04-30,20\n", "--apply")
+        self.assertIn((1, "2026-03-31", "10.00", "asset", "estimate"), self.rows())
+        with redirect_stdout(io.StringIO()):
+            bf.main(["--db", str(self.db_path), "--undo", "--apply", "--source", "estimate"])
+        rows = self.rows()
+        self.assertNotIn((1, "2026-03-31", "10.00", "asset", "estimate"), rows)
+        self.assertIn((1, "2026-04-30", "20.00", "asset", "backfill"), rows)
+
 
 if __name__ == "__main__":
     unittest.main()

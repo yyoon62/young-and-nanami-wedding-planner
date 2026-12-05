@@ -78,22 +78,26 @@ def plan(db, rows, today=None, overwrite=False):
     return actions, problems
 
 
-def apply(db, actions):
+def apply(db, actions, source="backfill"):
     with db:
         for acc_id, asof, bal, cur, side, kind in actions:
             if kind == "skip":
                 continue
             db.execute("""INSERT INTO balance_history (account_id, asof, balance, currency, side, source)
-                VALUES (?,?,?,?,?, 'backfill') ON CONFLICT(account_id, asof) DO UPDATE SET
-                balance=excluded.balance, currency=excluded.currency, side=excluded.side, source='backfill'""",
-                       (acc_id, asof, bal, cur, side))
+                VALUES (?,?,?,?,?,?) ON CONFLICT(account_id, asof) DO UPDATE SET
+                balance=excluded.balance, currency=excluded.currency, side=excluded.side, source=excluded.source""",
+                       (acc_id, asof, bal, cur, side, source))
 
 
-def undo_targets(db):
+SOURCES = ("backfill", "estimate")  # 'estimate' = made-up points between real anchors
+
+
+def undo_targets(db, source=None):
+    src = (source,) if source else SOURCES
     # Never touches a row at or after the account's live date, whatever its tag.
     return db.execute("""SELECT h.account_id, h.asof, h.balance FROM balance_history h
-        JOIN accounts a ON a.id=h.account_id WHERE h.source='backfill' AND h.asof < a.asof
-        ORDER BY h.account_id, h.asof""").fetchall()
+        JOIN accounts a ON a.id=h.account_id WHERE h.source IN (%s) AND h.asof < a.asof
+        ORDER BY h.account_id, h.asof""" % ",".join("?" * len(src)), src).fetchall()
 
 
 def main(argv=None):
@@ -103,6 +107,8 @@ def main(argv=None):
     p.add_argument("--apply", action="store_true")
     p.add_argument("--overwrite", action="store_true")
     p.add_argument("--undo", action="store_true")
+    p.add_argument("--source", choices=SOURCES, default=None,
+                   help="tag for imported rows (default backfill; use estimate for made-up points); with --undo, limit to this tag")
     a = p.parse_args(argv)
     if not a.db.is_file():
         sys.exit(f"No database at {a.db}")
@@ -113,11 +119,11 @@ def main(argv=None):
         with db:
             history.install(db)  # idempotent; adds the source column on an older DB
         if a.undo:
-            rows = undo_targets(db)
+            rows = undo_targets(db, a.source)
             print(f"{len(rows)} backfilled row(s) to remove" + ("" if a.apply else " (dry run; add --apply)"))
             if a.apply:
                 with db:
-                    db.executemany("DELETE FROM balance_history WHERE account_id=? AND asof=? AND source='backfill'",
+                    db.executemany("DELETE FROM balance_history WHERE account_id=? AND asof=? AND source IN ('backfill','estimate')",
                                    [(r[0], r[1]) for r in rows])
             return 0
         with open(a.csv, newline="", encoding="utf-8-sig") as f:
@@ -135,7 +141,7 @@ def main(argv=None):
         if problems:
             print("Not applying: fix the refused rows first.")
             return 1
-        apply(db, actions)
+        apply(db, actions, a.source or "backfill")
         print("Applied.")
         return 0
     finally:
