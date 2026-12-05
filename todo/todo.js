@@ -308,7 +308,7 @@
     return wrap;
   }
 
-  var TITLE_MAX = 60;
+  var TITLE_MAX = 40;
   var NOTE_MAX = 80;
   function truncate(text, max) {
     text = String(text || "").replace(/\s+/g, " ").trim();
@@ -347,7 +347,7 @@
     // Metadata pills
     var meta = document.createElement("div");
     meta.className = "card-meta";
-    if (item.keyword === "CANCELLED") {
+    if (item.keyword === "CANCELLED" && !state.compact) {
       var cPill = document.createElement("span");
       cPill.className = "kw-pill kw-cancelled";
       cPill.textContent = "CANCELLED";
@@ -356,16 +356,16 @@
     if (item.scheduled) {
       var sPill = document.createElement("span");
       sPill.className = "pill sched" + (isOverdue(item.scheduled) && colKey !== "done" ? " overdue" : "");
-      sPill.textContent = "📅 " + item.scheduled;
+      sPill.textContent = state.compact ? item.scheduled.slice(5) : "📅 " + item.scheduled;
       meta.appendChild(sPill);
     }
     if (item.closed) {
       var dPill = document.createElement("span");
       dPill.className = "pill closed";
-      dPill.textContent = "✓ " + item.closed;
+      dPill.textContent = state.compact ? item.closed.slice(5) : "✓ " + item.closed;
       meta.appendChild(dPill);
     }
-    if (item.tags) {
+    if (item.tags && !state.compact) {
       var tPill = document.createElement("span");
       tPill.className = "pill";
       tPill.textContent = item.tags.trim();
@@ -390,7 +390,7 @@
       var doneBtn = document.createElement("button");
       doneBtn.type = "button";
       doneBtn.className = "cbtn done-btn";
-      doneBtn.textContent = "✓ Done";
+      doneBtn.textContent = state.compact ? "✓" : "✓ Done"; doneBtn.title = "Done";
       doneBtn.addEventListener("click", function () { handleMoveRequest(item.id, "done"); });
       actions.appendChild(doneBtn);
     }
@@ -399,7 +399,7 @@
       var nextBtn = document.createElement("button");
       nextBtn.type = "button";
       nextBtn.className = "cbtn next-btn";
-      nextBtn.textContent = "→ Now";
+      nextBtn.textContent = state.compact ? "→" : "→ Now"; nextBtn.title = "Move to Now";
       nextBtn.addEventListener("click", function () { handleMoveRequest(item.id, "now"); });
       actions.appendChild(nextBtn);
     }
@@ -408,7 +408,7 @@
       var waitBtn = document.createElement("button");
       waitBtn.type = "button";
       waitBtn.className = "cbtn wait-btn";
-      waitBtn.textContent = "⏸ Wait";
+      waitBtn.textContent = state.compact ? "⏸" : "⏸ Wait"; waitBtn.title = "Move to Waitlist";
       waitBtn.addEventListener("click", function () { handleMoveRequest(item.id, "waitlist"); });
       actions.appendChild(waitBtn);
     }
@@ -417,7 +417,7 @@
       var reopenBtn = document.createElement("button");
       reopenBtn.type = "button";
       reopenBtn.className = "cbtn";
-      reopenBtn.textContent = "↩ Inbox";
+      reopenBtn.textContent = state.compact ? "↩" : "↩ Inbox"; reopenBtn.title = "Back to Inbox";
       reopenBtn.addEventListener("click", function () { handleMoveRequest(item.id, "inbox"); });
       actions.appendChild(reopenBtn);
     }
@@ -425,7 +425,7 @@
     var editBtn = document.createElement("button");
     editBtn.type = "button";
     editBtn.className = "cbtn subtle";
-    editBtn.textContent = "Edit";
+    editBtn.textContent = state.compact ? "✎" : "Edit"; editBtn.title = "Edit";
     editBtn.addEventListener("click", function () { openEditModal(item.id); });
     actions.appendChild(editBtn);
 

@@ -593,12 +593,24 @@
   .dock-target { padding: 9px 11px; font-size: 12px; }
 }
 
-/* Compact view (toggle) */
-.board-compact .card { padding: 6px 9px; border-radius: 10px; }
-.board-compact .card-title { font-size: 13.5px; line-height: 1.3; }
-.board-compact .card-meta { margin-top: 3px; gap: 4px; }
-.board-compact .card-actions { margin-top: 5px; padding-top: 5px; gap: 4px; }
-.board-compact .cbtn { padding: 1px 7px; min-height: 24px; font-size: 11.5px; }
+/* Compact view (toggle): one line per card */
+.board-compact .card {
+  display: flex; align-items: center; gap: 4px;
+  padding: 3px 6px; border-radius: 8px;
+}
+.board-compact .card-top { flex: 1; min-width: 0; align-items: center; gap: 2px; }
+.board-compact .drag-handle { width: 18px; height: 22px; margin: 0; }
+.board-compact .card-body { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.board-compact .card-title {
+  flex: 1; min-width: 0; font-size: 13px; line-height: 1.3;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.board-compact .card-meta { margin: 0; flex: none; flex-wrap: nowrap; }
+.board-compact .pill { font-size: 10.5px; padding: 0 5px; white-space: nowrap; }
+.board-compact .card-actions {
+  flex: none; flex-wrap: nowrap; margin: 0; padding: 0; border: 0; gap: 2px;
+}
+.board-compact .cbtn { padding: 0 6px; min-height: 22px; min-width: 24px; font-size: 12px; border-radius: 6px; }
 .tbtn.active { background: var(--rose-tint); }
 
 /* Reorder markers */
