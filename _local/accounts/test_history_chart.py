@@ -91,6 +91,11 @@ class Chart(unittest.TestCase):
         # a short range starts from the mark held on that day, then the account-level part
         d3 = data(hc.render(POINTS, INFO, "USD", money, section_for=SECTION, marks=marks, range_key="3m")[0])
         self.assertEqual((d3["plot"]["start"], d3["plot"]["net"][:3]), (2, [-500, 900, 1610]))
+        # in the household view the label says whose line it is
+        household = hc.render(POINTS, INFO, "USD", money, section_for=SECTION, marks=marks, marks_who="Young")[0]
+        self.assertIn("rough estimate (Young only)", data(household)["rows"][0]["when"])
+        self.assertIn("not the household total", household)
+        self.assertNotIn("Young only", markup)
         # without marks nothing changes
         self.assertNotIn("hist-rough", self.render()[0])
 

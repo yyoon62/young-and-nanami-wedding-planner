@@ -17,7 +17,6 @@ import scenarios_ui
 from projections import available_currencies, eligible_accounts
 
 CHARTS = ("history", "projection", "scenarios")
-PEOPLE_MARKED = ("Young", "Nanami")      # a person's own view shows their rough net worth marks; the household never does
 ANCHOR = ""      # no #fragment: it jumped the clicked block to the top of the window; dashboard.js keeps the scroll instead
 KEEP = object()
 
@@ -241,8 +240,10 @@ def build(db, scope, people, *, timeline, money, has_backdated, projection=None,
     else:
         stacked = None
         if points is not None:
-            marks = {c: net_marks.load(db, str(scope), c) for c in currencies} if str(scope) in PEOPLE_MARKED else {}
-            stacked = dict(points=points, info=info or {}, group=scope.group, range=scope.span, marks=marks,
+            found = {c: net_marks.for_view(db, str(scope), c) for c in currencies}
+            marks = {c: m for c, (m, _) in found.items()}
+            who = {c: w for c, (_, w) in found.items()}
+            stacked = dict(points=points, info=info or {}, group=scope.group, range=scope.span, marks=marks, marks_who=who,
                            section_for=(projection or {}).get("section_for"), controls=history_controls(scope))
         panel = account_filter(scope, names or {}) + history_panel(
             timeline, money, has_backdated=has_backdated, currency=scope.currency, chart=stacked)

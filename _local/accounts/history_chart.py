@@ -93,7 +93,7 @@ def _month_ticks(first, last, span_days):
             for i, d in enumerate(chosen)]
 
 
-def render(points, info, currency, money, *, group="category", range_key="all", section_for=None, marks=()):
+def render(points, info, currency, money, *, group="category", range_key="all", section_for=None, marks=(), marks_who=""):
     """The chart for one currency, or ("", None) when there is nothing to draw. `points`: history rows (account_id, asof,
     balance, currency, side[, source]); `info`: {account_id: (nickname, kind)}. Returns (html, data) where data has the table
     rows for the text twin: (dates, series [(key, label)], rows)."""
@@ -234,7 +234,7 @@ def render(points, info, currency, money, *, group="category", range_key="all", 
     for (d, vals, up, down), net, est in zip(rows, nets, flags):
         parts = [[label, fmt_whole(vals[k], currency), k] for k, label, dr in reversed(series) if dr == "up" and vals[k]]
         parts += [[label, fmt_whole(-vals[k], currency), k] for k, label, dr in series if dr == "down" and vals[k]]
-        note = " · rough estimate" if est == "rough" else " · includes estimates" if est else ""
+        note = f" · rough estimate{f' ({marks_who} only)' if marks_who else ''}" if est == "rough" else " · includes estimates" if est else ""
         table.append({"when": _pretty(d) + note, "net": fmt_whole(net, currency), "parts": parts})
     plot = {"x": [round(x, 1) for x in xs], "h": PLOT_PX, "sym": SYMBOLS.get(currency, currency + " "),
             "series": [{"k": k, "l": l, "d": dr, "v": [float(r[1][k]) for r in rows]} for k, l, dr in series],
@@ -261,8 +261,9 @@ def render(points, info, currency, money, *, group="category", range_key="all", 
         note += (f'<p class="stack-caption hist-coverage">Only {early} of {len(firsts)} accounts have history before '
                  f'{_pretty(late)}. The others are counted from their first saved date, which makes the line step up.</p>')
     if s0:
-        note += ('<p class="stack-caption hist-rough-note">The dashed line before the colored areas is rough net worth '
-                 'you entered by hand (no account detail).</p>')
+        whose = (f"{escape(marks_who)}’s rough net worth, entered by hand. It is not the household total, and there is no "
+                 "account detail") if marks_who else "rough net worth entered by hand (no account detail)"
+        note += f'<p class="stack-caption hist-rough-note">The dashed line before the colored areas is {whose}.</p>'
     if any(f is True for f in flags):
         note += ('<p class="stack-caption hist-estimate">Includes estimated values (marked in the hover details): '
                  'points between real statements were drawn as a straight line.</p>')

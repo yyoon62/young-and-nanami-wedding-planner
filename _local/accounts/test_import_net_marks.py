@@ -59,6 +59,17 @@ class Marks(unittest.TestCase):
             inm.main(["--db", str(self.db_path), "--undo", "--owner", "Young", "--apply"])
         self.assertEqual(self.stored(), [("Nanami", "2020-01-31", "5.00")])
 
+    def test_household_view_shows_the_only_owner_with_marks_and_none_when_there_are_two(self):
+        self.run_cli(self.GOOD, "--apply")
+        with closing(sqlite3.connect(self.db_path)) as db:
+            marks, who = net_marks.for_view(db, "Household", "USD")
+            self.assertEqual((who, len(marks)), ("Young", 2))
+            self.assertEqual(net_marks.for_view(db, "Young", "USD")[1], "")           # a person's own view needs no label
+            self.assertEqual(net_marks.for_view(db, "Nanami", "USD"), ([], ""))
+        self.run_cli("owner,asof,balance\nNanami,2020-01-31,5\n", "--apply")
+        with closing(sqlite3.connect(self.db_path)) as db:
+            self.assertEqual(net_marks.for_view(db, "Household", "USD"), ([], ""))    # two owners: nothing to add up
+
 
 if __name__ == "__main__":
     unittest.main()

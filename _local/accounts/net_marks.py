@@ -14,6 +14,18 @@ def install(db):
         PRIMARY KEY (owner, asof, currency))""")
 
 
+def for_view(db, view, currency):
+    """(marks, who): what the History chart draws before account balances begin. A person's own view shows their marks.
+    The Household view has no total of its own, so it shows the one owner who has marks (labelled "Young only" by the chart);
+    if both people have marks the two series would need adding on shared dates, so it shows none."""
+    if view != "Household":
+        return load(db, view, currency), ""
+    owners = [r[0] for r in db.execute("SELECT DISTINCT owner FROM net_worth_marks WHERE currency=? ORDER BY owner", (currency,))]
+    if len(owners) != 1:
+        return [], ""
+    return load(db, owners[0], currency), owners[0]
+
+
 def load(db, owner, currency):
     """[(date, Decimal)] for one owner's view, oldest first. Only an owner's own view shows them (never the household)."""
     rows = db.execute("SELECT asof, balance FROM net_worth_marks WHERE owner=? AND currency=? ORDER BY asof",
