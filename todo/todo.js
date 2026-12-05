@@ -60,6 +60,7 @@
     lastSyncedAt: null,
     busy: false,
     showAllDone: false,
+    compact: localStorage.getItem("planner_todo_compact_v1") === "1",
     mobileCol: "now",
     dragItemId: null,
     pendingWait: null,
@@ -262,6 +263,15 @@
     return isoDate <= today;
   }
 
+  function applyCompact() {
+    document.body.classList.toggle("board-compact", state.compact);
+    var b = $("compactBtn");
+    if (b) {
+      b.setAttribute("aria-pressed", state.compact ? "true" : "false");
+      b.classList.toggle("active", state.compact);
+    }
+  }
+
   function renderNoteNode(noteLines) {
     var wrap = document.createElement("div");
     wrap.className = "card-note";
@@ -329,7 +339,7 @@
 
     var title = document.createElement("div");
     title.className = "card-title";
-    title.textContent = truncate(item.title, TITLE_MAX);
+    title.textContent = state.compact ? truncate(item.title, TITLE_MAX) : item.title;
     title.title = item.title;
     title.addEventListener("click", function () { openEditModal(item.id); });
     body.appendChild(title);
@@ -365,7 +375,7 @@
       body.appendChild(meta);
     }
 
-    if (item.noteLines && item.noteLines.length > 0) {
+    if (!state.compact && item.noteLines && item.noteLines.length > 0) {
       body.appendChild(renderNoteNode(item.noteLines));
     }
 
@@ -953,6 +963,13 @@
   }
 
   function init() {
+    applyCompact();
+    $("compactBtn").addEventListener("click", function () {
+      state.compact = !state.compact;
+      localStorage.setItem("planner_todo_compact_v1", state.compact ? "1" : "0");
+      applyCompact();
+      render();
+    });
     setupDropZones();
     bindEvents();
     if (state.cfg.token) {
