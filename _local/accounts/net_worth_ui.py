@@ -22,14 +22,20 @@ KEEP = object()
 class Scope(str):
     """view + chart + currency. `str(scope)` is the view, so `scope == "Young"` and `f"{scope}"` behave as before."""
 
-    def __new__(cls, view="Household", chart="history", currency=None):
+    def __new__(cls, view="Household", chart="history", currency=None, accounts=frozenset()):
         scope = super().__new__(cls, view)
-        scope.chart, scope.currency = chart, currency
+        scope.chart, scope.currency, scope.accounts = chart, currency, frozenset(accounts)
         return scope
 
-    def but(self, *, view=None, chart=None, currency=KEEP):
-        return Scope(str(self) if view is None else view, self.chart if chart is None else chart,
-                     self.currency if currency is KEEP else currency)
+    def but(self, *, view=None, chart=None, currency=KEEP, accounts=KEEP):
+        out = Scope(str(self) if view is None else view, self.chart if chart is None else chart,
+                    self.currency if currency is KEEP else currency, self.accounts if accounts is KEEP else accounts)
+        out.db = self.db
+        return out
+
+    def toggled(self, account_id):
+        """The History scope with this account added to (or removed from) the account filter."""
+        return self.but(chart="history", accounts=self.accounts ^ {account_id})
 
     params = {}     # the request's query (first values); the Scenarios tab reads its inputs from it
     db = None       # database path, set for form-derived scopes so a redirect never points at a vanished currency
@@ -51,7 +57,22 @@ class Scope(str):
             query["currency"] = self.currency
         if self.chart != "history":
             query["chart"] = self.chart
+        if self.accounts:
+            query["acct"] = _ids(self.accounts)
         return "/" + ("?" + urlencode(query) if query else "") + (ANCHOR if anchor else "")
+
+
+def _ids(accounts):
+    return ",".join(str(i) for i in sorted(accounts))
+
+
+def _parse_ids(text):
+    """Account ids from "3,7", or None if malformed."""
+    if text == "":
+        return frozenset()
+    if not re.fullmatch(r"[0-9]{1,19}(,[0-9]{1,19}){0,99}", text):
+        return None
+    return frozenset(int(i) for i in text.split(","))
 
 
 def parse(query, people):
@@ -65,7 +86,11 @@ def parse(query, people):
     currency = values.get("currency")
     if currency is not None and (len(currency) != 1 or not re.fullmatch("[A-Z]{3}", currency[0])):
         raise ValueError("Unknown currency.")
-    scope = Scope(view[0], chart[0], currency[0] if currency else None)
+    acct = values.get("acct", [""])
+    accounts = _parse_ids(acct[0]) if len(acct) == 1 else None
+    if accounts is None:
+        raise ValueError("Unknown account filter.")
+    scope = Scope(view[0], chart[0], currency[0] if currency else None, accounts)
     scope.params = {k: v[0] for k, v in values.items() if v}
     return scope
 
@@ -74,8 +99,9 @@ def from_form(data, people, db_path=None):
     """The scope an account-table form was submitted from (hidden fields `view`, `nw_chart`, `nw_currency`)."""
     view = data.get("view", "Household")
     chart, currency = data.get("nw_chart", "history"), data.get("nw_currency", "")
+    accounts = _parse_ids(data.get("nw_acct", "")) or frozenset()
     scope = Scope(view if view in ("Household", *people) else "Household", chart if chart in CHARTS else "history",
-                  currency if re.fullmatch("[A-Z]{3}", currency) else None)
+                  currency if re.fullmatch("[A-Z]{3}", currency) else None, accounts)
     scope.db = db_path
     return scope
 
@@ -88,6 +114,8 @@ def hidden(view):
             out += f'<input type="hidden" name="nw_chart" value="{escape(view.chart)}">'
         if view.currency:
             out += f'<input type="hidden" name="nw_currency" value="{escape(view.currency)}">'
+        if view.accounts:
+            out += f'<input type="hidden" name="nw_acct" value="{_ids(view.accounts)}">'
     return out
 
 
@@ -122,10 +150,24 @@ def owner_links(db, scope, people):
     out = []
     for label in ("Household", *people):
         code = scope.currency if scope.currency in available_currencies(eligible_accounts(db, label)) else None
-        target = scope.but(view=label, currency=code)
+        target = scope.but(view=label, currency=code, accounts=frozenset())
         out.append(f'<a href="{escape(target.url(anchor=scope.chart != "history" or bool(code)))}"'
                    + (' aria-current="page"' if label == scope else "") + f'>{label}</a>')
     return "".join(out)
+
+
+def account_filter(scope, names):
+    """The "Showing: A, B · Show all accounts" bar above History when account names in the table were clicked."""
+    if not scope.accounts:
+        return ""
+    chips = "".join(
+        f'<a class="nw-acct-chip" href="{escape(scope.toggled(i).url())}" title="Remove from the filter">'
+        f'{escape(names.get(i, f"Account {i}"))} <span aria-hidden="true">×</span>'
+        f'<span class="sr"> (remove)</span></a>'
+        for i in sorted(scope.accounts, key=lambda i: names.get(i, "").lower()))
+    clear = escape(scope.but(accounts=frozenset()).url())
+    return (f'<div class="nw-acct-filter" role="status"><span>History for:</span>{chips}'
+            f'<a class="nw-acct-clear" href="{clear}">Show all accounts</a></div>')
 
 
 def scenarios_args(projection):
@@ -149,7 +191,7 @@ class Net:
         self.links, self.html, self.currencies = links, html, currencies
 
 
-def build(db, scope, people, *, timeline, money, has_backdated, projection=None, form_state=None):
+def build(db, scope, people, *, timeline, money, has_backdated, projection=None, form_state=None, names=None):
     """Everything the Accounts page needs above the table. ValueError(message) if the currency is not in this view.
 
     The Projection panel is built only when that tab is open. `projection` = the server-side inputs it needs
@@ -165,7 +207,8 @@ def build(db, scope, people, *, timeline, money, has_backdated, projection=None,
         panel = scenarios_ui.build(db, scope, scope.currency or scenarios_ui.default_currency(currencies), scope.params,
                                     **scenarios_args(projection))
     else:
-        panel = history_panel(timeline, money, has_backdated=has_backdated, currency=scope.currency)
+        panel = account_filter(scope, names or {}) + history_panel(
+            timeline, money, has_backdated=has_backdated, currency=scope.currency)
     html = (f'<div id="net-worth" class="nw"><div class="nw-bar">{_tabs(scope)}{_chips(scope, currencies)}</div>'
             f'{panel}</div>')
     return Net(owner_links(db, scope, people), html, currencies)

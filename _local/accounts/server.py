@@ -353,11 +353,19 @@ def account_row(r, today, token, view, excluded=False, open_edit=None, edit_valu
                    f'<input type="hidden" name="excluded" value="{toggle_val}">'
                    f'<button type="submit" class="link-btn">{toggle_label}</button></form>')
     stale_tag = ' <span class="stale-pill">Stale</span>' if stale else ""
+    if excluded or not isinstance(view, net_worth_ui.Scope):
+        acct_name = f'<span class="acct-name">{name}</span>'
+    else:       # a click filters Net worth history to this account (again = remove it); several can be picked
+        picked = rid in view.accounts
+        acct_name = (f'<a class="acct-filter{" is-picked" if picked else ""}"'
+                     f' href="{escape(view.toggled(rid).url())}" aria-pressed="{"true" if picked else "false"}"'
+                     f' title="{"Remove from" if picked else "Show in"} net worth history">'
+                     f'<span class="acct-name">{name}</span></a>')
     opened = str(rid) == str(open_edit)
     drawer = inline_edit_drawer(r, today, token, view, opened=opened, values=edit_values, error=edit_error)
     return (f'<tr class="acct-row{" is-excluded" if excluded else ""}">'
             f'<th scope="row" class="acct-cell"><div class="acct-with-logo">{logo}<div class="acct-info">'
-            f'<div class="acct-head"><span class="acct-name">{name}</span>{rename_pop}</div>'
+            f'<div class="acct-head">{acct_name}{rename_pop}</div>'
             f'<div class="acct-sub-row"><span class="acct-sub">{inst}</span>{sec_pop}'
             f'{terms_ui.flag_html(r, r_terms(r), section_for)}</div></div></div></th>'
             f'<td class="num bal-cell"><span class="amt {side}">{signed_money(amt, c, side)}</span> {side_toggle}</td>'
@@ -697,13 +705,18 @@ class Handler(BaseHTTPRequestHandler):
                               (view, view)).fetchall()
             terms = load_terms(db)
             rows = [dict(r, _terms=terms.get(r["id"])) for r in rows]
+            names = {r["id"]: r["nickname"] for r in rows if not r["excluded"]}
+            if scope.accounts - names.keys():       # a removed, excluded or other-owner account drops out of the filter
+                scope = scope.but(accounts=scope.accounts & names.keys())
             points = db.execute(f"""SELECT h.*, a.asof AS current_asof
                                    FROM balance_history AS h JOIN accounts AS a ON a.id = h.account_id
                                    WHERE a.excluded = 0 AND {owner_scope} ORDER BY h.asof, h.account_id""",
                                 (view, view)).fetchall()
+            if scope.accounts:
+                points = [p for p in points if p["account_id"] in scope.accounts]
             try:
                 net = net_worth_ui.build(
-                    db, scope, PEOPLE, timeline=net_worth(points), money=money, form_state=form_state,
+                    db, scope, PEOPLE, timeline=net_worth(points), money=money, form_state=form_state, names=names,
                     has_backdated=any(p["asof"] > p["current_asof"] for p in points),
                     projection=dict(token=self.token, section_for=section_for, places=places, today=date.today(),
                                     suggestions=not self.server.auth, scenario_suggestions=self.tx_enabled()))

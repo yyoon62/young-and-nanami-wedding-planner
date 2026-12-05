@@ -107,7 +107,8 @@
   document.addEventListener("submit", save, true);
   document.addEventListener("click", event => {
     const link = event.target.closest(".owner-tabs a[href], .nw-tabs a[href], .nw-chips a[href], a.tx-leg[href], "
-                                      + "a.tx-sum-item[href], .tx-confirm a[href], a.filter-chip[href], .filter-chip a[href]");
+                                      + "a.tx-sum-item[href], .tx-confirm a[href], a.filter-chip[href], .filter-chip a[href], "
+                                      + ".nw-acct-filter a[href]");
     if (link && !event.metaKey && !event.ctrlKey && !event.shiftKey) save();
   }, true);
   let saved = null;
