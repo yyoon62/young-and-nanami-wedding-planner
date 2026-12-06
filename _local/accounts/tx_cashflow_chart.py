@@ -1,0 +1,186 @@
+"""Cash flows: money in (up), money out (down) and net (a dot) for each month. Pure functions.
+
+Every row is counted by the SAME rules as the summary card (transactions.period_snapshot totals): pending rows, card
+payments to confirm and transfers between your own accounts are left out, a credit with a spending category you chose
+(a refund) lowers spending, any other credit is money in, any debit is money out. Nothing else is excluded, one-offs
+included, so each month's net equals the card's Net for that month when no list filter is active.
+
+The rows arrive already scoped to the open view and filtered by the page's list filters (search, category, minimum,
+flow), so the chart and the list below it always describe the same transactions. The page's CSP forbids inline styles:
+presentation attributes and CSS classes only (style.css).
+"""
+from decimal import Decimal
+from html import escape
+from math import ceil
+
+from tx_money import SYMBOLS, fmt
+
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+W, H = 420, 220
+LEFT, RIGHT, TOP, BOTTOM = 6, 6, 26, 42
+MAX_COL = 24                    # thin marks: never wider than 24 units
+RADIUS = 4
+DOT = 3.5
+MIN_MONTHS = 2
+ZERO = Decimal(0)
+
+
+def month_name(key):
+    return f"{MONTHS[int(key[5:7]) - 1]} {key[:4]}"
+
+
+def compact(value, currency):
+    """$23.2k / -$850: short enough for a label on a phone; the exact figure is always in the tooltip."""
+    symbol = SYMBOLS.get(currency, currency + " ")
+    size = abs(value).quantize(Decimal(1))
+    body = f"{(size / 1000).quantize(Decimal('0.1'))}k".replace(".0k", "k") if size >= 1000 else f"{size}"
+    return ("-" if value < 0 else "") + symbol + body
+
+
+def month_keys(first, last):
+    """'YYYY-MM' keys from the month of `first` through the month of `last`, inclusive."""
+    out, y, m = [], first.year, first.month
+    while (y, m) <= (last.year, last.month):
+        out.append(f"{y}-{m:02d}")
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return out
+
+
+def flows(rows, keys):
+    """{month: dict(money_in, money_out, net, top_in, top_out, rows)} over the already-filtered rows, by the card's rules."""
+    out = {k: dict(money_in=ZERO, money_out=ZERO, top_in=None, top_out=None, rows=0) for k in keys}
+    for r in rows:
+        month = (r["posted_date"] or "")[:7]
+        if r["pending"] or r["effective_transfer"] or r["flow"] == "Review card credit" or month not in out:
+            continue
+        m, amount = out[month], Decimal(r["amount"])
+        m["rows"] += 1
+        label = (r["clean_key"] or r["description"] or "")[:30]
+        if r["refund"]:
+            m["money_out"] -= amount                      # a refund lowers spending, exactly as on the summary card
+        elif amount > 0:
+            m["money_in"] += amount
+            if m["top_in"] is None or amount > m["top_in"][0]:
+                m["top_in"] = (amount, label)
+        elif amount < 0:
+            m["money_out"] += -amount
+            if m["top_out"] is None or -amount > m["top_out"][0]:
+                m["top_out"] = (-amount, label)
+    for m in out.values():
+        m["net"] = m["money_in"] - m["money_out"]
+    return out
+
+
+def _col(x, width, y0, height, up):
+    """A column that grows from the baseline: square at the baseline, a 4-unit rounded data end."""
+    r = min(RADIUS, width / 2, height / 2)
+    end = y0 - height if up else y0 + height
+    s = r if up else -r
+    return (f"M{x:.1f},{y0:.1f}V{end + s:.1f}Q{x:.1f},{end:.1f} {x + r:.1f},{end:.1f}H{x + width - r:.1f}"
+            f"Q{x + width:.1f},{end:.1f} {x + width:.1f},{end + s:.1f}V{y0:.1f}Z")
+
+
+def _item(top, currency):
+    return "none" if top is None else f"{fmt(top[0], currency)} ({top[1]})"
+
+
+def _tip(key, m, currency, partial, so_far):
+    parts = [f"{month_name(key)}{' so far' if so_far else ''}: in {fmt(m['money_in'], currency)} · out {fmt(m['money_out'], currency)}"
+             f" · net {fmt(m['net'], currency)}",
+             f"largest in {_item(m['top_in'], currency)} · largest out {_item(m['top_out'], currency)}"]
+    if partial:
+        parts.append("a cash or card account in this view has no synced data for the whole month")
+    parts.append("Click to open this month")
+    return " · ".join(parts)
+
+
+def chart(months, currency, *, href, selected=frozenset(), partial=frozenset(), so_far=None):
+    """The SVG. `months` is [(key, flows)]; `href(key)` gives each column's link; `selected` keys get a background band."""
+    n = len(months)
+    top_value = max([m["money_in"] for _, m in months] + [ZERO])
+    bottom_value = max([m["money_out"] for _, m in months] + [ZERO])
+    span = top_value + bottom_value or Decimal(1)
+    plot = H - TOP - BOTTOM
+    y0 = TOP + plot * float(top_value / span)
+    scale = plot / float(span)
+    slot = (W - LEFT - RIGHT) / n
+    width = min(MAX_COL, slot * 0.6)
+    step = ceil(n / 13)                                        # name every k-th month when there are many columns
+    best_in = max(range(n), key=lambda i: months[i][1]["money_in"])
+    best_out = max(range(n), key=lambda i: months[i][1]["money_out"])
+    out = []
+    for i, (key, m) in enumerate(months):
+        cx = LEFT + slot * (i + 0.5)
+        x = cx - width / 2
+        fade = " sv-part" if key in partial or key == so_far else ""
+        body = ""
+        if key in selected:
+            body += f'<rect class="sv-sel" x="{cx - slot / 2:.1f}" y="{TOP - 12}" width="{slot:.1f}" height="{H - TOP + 4}"/>'
+        if m["money_in"]:
+            h = max(float(m["money_in"]) * scale, 1.5)
+            body += f'<path class="sv-up{fade}" d="{_col(x, width, y0, h, True)}"/>'
+        if m["money_out"] > 0:
+            h = max(float(m["money_out"]) * scale, 1.5)
+            body += f'<path class="sv-down{fade}" d="{_col(x, width, y0, h, False)}"/>'
+        if m["rows"]:
+            body += f'<circle class="sv-net" cx="{cx:.1f}" cy="{y0 - float(m["net"]) * scale:.1f}" r="{DOT}"/>'
+        if i == best_in and m["money_in"]:
+            body += (f'<text class="sv-val" x="{cx:.1f}" y="{y0 - float(m["money_in"]) * scale - 5:.1f}" '
+                     f'text-anchor="middle">{escape(compact(m["money_in"], currency))}</text>')
+        if i == best_out and m["money_out"] > 0:
+            body += (f'<text class="sv-val" x="{cx:.1f}" y="{y0 + float(m["money_out"]) * scale + 12:.1f}" '
+                     f'text-anchor="middle">{escape(compact(-m["money_out"], currency))}</text>')
+        if i % step == 0 or i == n - 1:
+            name = MONTHS[int(key[5:7]) - 1] if key != so_far else "Now"
+            body += f'<text class="sv-axis" x="{cx:.1f}" y="{H - 10}" text-anchor="middle">{name}</text>'
+        # The hit area spans the whole slot, a bigger target than the thin marks, for mouse and touch.
+        hit = f'<rect class="sv-hit" x="{cx - slot / 2:.1f}" y="{TOP - 12}" width="{slot:.1f}" height="{H - TOP + 4}"/>'
+        out.append(f'<a class="sv-col" href="{escape(href(key))}"><title>{escape(_tip(key, m, currency, key in partial, key == so_far))}'
+                   f"</title>{hit}{body}</a>")
+    baseline = f'<line class="sv-zero" x1="{LEFT}" x2="{W - RIGHT}" y1="{y0:.1f}" y2="{y0:.1f}"/>'
+    net = sum((m["net"] for _, m in months), ZERO)
+    label = (f"Cash flows, {escape(currency)}: {month_name(months[0][0])} to {month_name(months[-1][0])}, net "
+             f"{escape(fmt(net, currency))}")
+    return f'<svg class="sv-plot" viewBox="0 0 {W} {H}" role="img" aria-label="{label}">{baseline}{"".join(out)}</svg>'
+
+
+def table(months, currency, partial, so_far):
+    head = ("<tr><th>Month</th><th>Money in</th><th>Money out</th><th>Net</th><th>Largest in</th><th>Largest out</th>"
+            "<th>Data</th></tr>")
+    rows = "".join(
+        f'<tr><th scope="row">{escape(month_name(k))}{" (so far)" if k == so_far else ""}</th><td>{fmt(m["money_in"], currency)}</td>'
+        f'<td>{fmt(m["money_out"], currency)}</td><td>{fmt(m["net"], currency)}</td>'
+        f'<td>{escape(_item(m["top_in"], currency))}</td><td>{escape(_item(m["top_out"], currency))}</td>'
+        f'<td>{"partial" if k in partial or k == so_far else "complete"}</td></tr>'
+        for k, m in months)
+    return (f'<details class="sv-table"><summary>Table view</summary><div class="sv-scroll"><table><caption>Cash flows '
+            f'({escape(currency)}). Net = money in − money out.</caption>{head}{rows}</table></div></details>')
+
+
+def section(months, currency, *, href, selected=frozenset(), partial=frozenset(), so_far=None, gaps=(), filters_note=""):
+    """The whole block, or '' when there is not enough history to say anything."""
+    if sum(1 for _, m in months if m["rows"]) < MIN_MONTHS:      # two months that actually hold transactions
+        return ""
+    done = [(k, m) for k, m in months if k != so_far]
+    total_in = sum((m["money_in"] for _, m in done), ZERO)
+    total_out = sum((m["money_out"] for _, m in done), ZERO)
+    net = total_in - total_out
+    headline = (f'Net <span class="sv-num">{escape(compact(net, currency))}</span> over {len(done)} full months · '
+                f'in <span class="sv-num">{escape(compact(total_in, currency))}</span> · '
+                f'out <span class="sv-num">{escape(compact(total_out, currency))}</span>')
+    if so_far:
+        now = dict(months)[so_far]
+        headline += f' · this month so far <span class="sv-num">{escape(compact(now["net"], currency))}</span>'
+    legend = ('<p class="sv-legend"><span><i class="sv-key sv-up"></i> Money in</span> '
+              '<span><i class="sv-key sv-down"></i> Money out</span> '
+              '<span><i class="sv-key sv-dotkey"></i> Net</span></p>')
+    why = "; ".join(f'{g["name"]} {"has no synced data" if g["since"] is None else "only has data from " + month_name(str(g["since"])[:7])}'
+                    for g in list(gaps)[:3])
+    note = ("Everything is counted, one-off items included. Left out: transfers between your own accounts (card payments, "
+            "moves between banks). A refund in a category lowers spending. The largest single item each month is in the "
+            "tooltip and the table; click a month to open it." + (f" Lighter columns are partial: {why}." if partial and why else
+                                                             " Lighter columns are partial." if partial else ""))
+    filt = f'<p class="acct-sub sv-filt">Filtered: {escape(filters_note)}</p>' if filters_note else ""
+    return (f'<section class="tx-saved cards"><article class="card"><h2>Cash flows</h2><p class="sv-head">{headline}</p>{filt}'
+            f'{legend}{chart(months, currency, href=href, selected=selected, partial=partial, so_far=so_far)}'
+            f'<p class="acct-sub">{escape(note)}</p>{table(months, currency, partial, so_far)}</article></section>')

@@ -978,6 +978,12 @@ tr.rate-change td { background: var(--warn-bg); color: var(--warn-text); font-si
 .sv-axis { fill: var(--text-muted); }
 .sv-val { fill: var(--text); font-weight: 700; }
 .sv-hit { fill: transparent; }
+.sv-sel { fill: var(--surface-sunk); }
+.sv-net { fill: var(--text); stroke: var(--surface); stroke-width: 2; }
+.sv-col { cursor: pointer; outline: none; }
+.sv-col:focus-visible .sv-hit { stroke: var(--focus); stroke-width: 2; }
+.sv-key.sv-dotkey { background: var(--text); border-radius: 50%; }
+.sv-filt { margin: .1rem 0 .3rem; }
 .sv-col:hover .sv-hit, .sv-col:focus .sv-hit { fill: var(--row-hover); }
 .sv-legend { display: flex; flex-wrap: wrap; gap: .3rem 1rem; margin: .3rem 0; color: var(--text-secondary); font-size: .85rem; }
 .sv-key { display: inline-block; width: .7rem; height: .7rem; border-radius: 2px; vertical-align: -1px; margin-right: .25rem; }
