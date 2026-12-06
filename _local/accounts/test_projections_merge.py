@@ -375,7 +375,7 @@ class Scoping(Base):
             points = db.execute("""SELECT h.*, a.asof AS current_asof FROM balance_history h JOIN accounts a
                 ON a.id=h.account_id WHERE a.excluded=0 ORDER BY h.asof, h.account_id""").fetchall()
             info = {r["id"]: (r["nickname"], r["kind"]) for r in db.execute("SELECT id, nickname, kind FROM accounts")}
-        chart = dict(points=points, info=info, group="category", range="all", section_for=server.section_for,
+        chart = dict(points=points, info=info, group="category", range="30d", section_for=server.section_for,
                      controls=net_worth_ui.history_controls(net_worth_ui.Scope()))
         expected = history.history_panel(history.net_worth(points), server.money, chart=chart,
                                          has_backdated=any(p["asof"] > p["current_asof"] for p in points))

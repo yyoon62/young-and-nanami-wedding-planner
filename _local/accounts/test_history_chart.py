@@ -110,6 +110,12 @@ class Chart(unittest.TestCase):
         # Jan 2 (only account 1) is not the start: both base accounts are present from Jan 20; the mark of Jan 10 is kept
         self.assertEqual(d["plot"]["net"][:3], [100, 120, 20])
 
+    def test_default_range_is_30_days(self):
+        self.assertEqual(hc.DEFAULT_RANGE, "30d")
+        self.assertEqual(hc.RANGES[0], ("30d", "30D"))
+        self.assertEqual(nw.parse("", ["Young"]).span, "30d")
+        self.assertEqual(hc._start_for("30d", hc._day("2026-03-31"), hc._day("2026-01-01")), hc._day("2026-03-01"))
+
     def test_not_enough_data_draws_nothing(self):
         self.assertEqual(hc.render(POINTS[:3], INFO, "USD", money, section_for=SECTION), ("", None))
         self.assertEqual(hc.render(POINTS, INFO, "EUR", money, section_for=SECTION), ("", None))
@@ -118,7 +124,7 @@ class Chart(unittest.TestCase):
         scope = nw.parse("range=6m&group=account", ["Young", "Nanami"])
         self.assertEqual((scope.span, scope.group), ("6m", "account"))
         self.assertEqual(scope.url(), "/?range=6m&group=account")
-        self.assertEqual(scope.but(span="all", group="category").url(), "/")
+        self.assertEqual(scope.but(span="30d", group="category").url(), "/")
         self.assertEqual(scope.but(chart="projection").url(), "/?chart=projection")     # only History carries them
         for bad in ("range=9y", "group=owner", "range=3m&range=6m"):
             with self.assertRaises(ValueError):
@@ -126,7 +132,7 @@ class Chart(unittest.TestCase):
         form = nw.from_form({"nw_range": "1y", "nw_group": "account"}, ["Young"])
         self.assertEqual((form.span, form.group), ("1y", "account"))
         self.assertIn('name="nw_range" value="1y"', nw.hidden(form))
-        self.assertEqual(nw.from_form({"nw_range": "x"}, ["Young"]).span, "all")
+        self.assertEqual(nw.from_form({"nw_range": "x"}, ["Young"]).span, "30d")
 
 
 if __name__ == "__main__":
