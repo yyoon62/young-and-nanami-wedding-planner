@@ -102,7 +102,6 @@
     <nav id="viewTabs" class="view-tabs" aria-label="Views">
       <button type="button" data-view="board" class="vtab active">Todo <span class="mcount" data-count="todo">0</span></button>
       <button type="button" data-view="inbox" class="vtab">Inbox <span class="mcount vcount-inbox" data-count="inbox">0</span></button>
-      <button type="button" data-view="done" class="vtab">Done <span class="mcount" data-count="done">0</span></button>
     </nav>
 
     <!-- Mobile section jump tabs -->
@@ -110,9 +109,13 @@
       <button type="button" data-col="now" class="mtab active">Next <span class="mcount" data-count="now">0/3</span></button>
       <button type="button" data-col="todo" class="mtab">Todo <span class="mcount" data-count="todo">0</span></button>
       <button type="button" data-col="waitlist" class="mtab">Waiting <span class="mcount" data-count="waitlist">0</span></button>
+      <button type="button" data-col="done" class="mtab">Done <span class="mcount" data-count="done">0</span></button>
     </nav>
 
-    <!-- Board: NEXT | TODO | WAITING -->
+    <!-- Project filter chips (click: only this; opt-click: add/remove; double-click: clear) -->
+    <div id="filterBar" class="filter-bar"></div>
+
+    <!-- Board: Next | Todo | Waiting + Done -->
     <section id="board" class="board" aria-label="TODO columns">
       <div class="col col-now" data-col="now">
         <div class="col-hdr">
@@ -130,12 +133,23 @@
         <div class="col-list" id="list-todo" data-drop-col="todo"></div>
       </div>
 
+      <div class="col-stack">
       <div class="col col-waitlist" data-col="waitlist">
         <div class="col-hdr">
           <h2>Waiting <span class="kw-pill kw-waiting">blocked</span></h2>
           <span class="col-count" id="count-waitlist">0</span>
         </div>
         <div class="col-list" id="list-waitlist" data-drop-col="waitlist"></div>
+      </div>
+
+      <div class="col col-done" data-col="done">
+        <div class="col-hdr">
+          <h2>Done <span class="kw-pill kw-done">closed</span></h2>
+          <span class="col-count" id="count-done">0</span>
+        </div>
+        <div class="col-list" id="list-done" data-drop-col="done"></div>
+        <button id="toggleDoneBtn" type="button" class="show-more hide">Show all completed</button>
+      </div>
       </div>
     </section>
 
@@ -151,17 +165,6 @@
       <p class="view-hint">Triage each item: Next, Waiting, Refile to a project, or Done.</p>
     </section>
 
-    <!-- Completed tab (DONE / CANCELLED) -->
-    <section id="doneView" class="single-view hide" aria-label="Completed tasks">
-      <div class="col col-done" data-col="done">
-        <div class="col-hdr">
-          <h2>Done <span class="kw-pill kw-done">closed</span></h2>
-          <span class="col-count" id="count-done">0</span>
-        </div>
-        <div class="col-list" id="list-done" data-drop-col="done"></div>
-        <button id="toggleDoneBtn" type="button" class="show-more hide">Show all completed</button>
-      </div>
-    </section>
   </div>
 </main>
 
