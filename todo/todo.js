@@ -445,16 +445,16 @@
     }
 
     if (colKey !== "now") {
-      addBtn("next-btn", "→ NEXT", "→", "Set NEXT", function () { handleMoveRequest(item.id, "now"); });
+      addBtn("next-btn", "→ Next", "→", "Set Next", function () { handleMoveRequest(item.id, "now"); });
     }
     if (colKey !== "waitlist" && colKey !== "done") {
-      addBtn("wait-btn", "⏸ WAITING", "⏸", "Set WAITING", function () { handleMoveRequest(item.id, "waitlist"); });
+      addBtn("wait-btn", "⏸ Waiting", "⏸", "Set Waiting", function () { handleMoveRequest(item.id, "waitlist"); });
     }
     if (colKey === "now" || colKey === "waitlist" || colKey === "done") {
-      addBtn("", "↩ TODO", "↩", "Back to TODO (its project, or Inbox if untagged)", function () { handleMoveRequest(item.id, "todo"); });
+      addBtn("", "↩ Todo", "↩", "Back to Todo (its project, or Inbox if untagged)", function () { handleMoveRequest(item.id, "todo"); });
     }
     if (colKey !== "done") {
-      addBtn("done-btn", "✓ DONE", "✓", "Set DONE", function () { handleMoveRequest(item.id, "done"); });
+      addBtn("done-btn", "✓ Done", "✓", "Set Done", function () { handleMoveRequest(item.id, "done"); });
     }
     if ((colKey === "inbox" || colKey === "todo") && state.projectsDoc && state.projectsDoc.sections.length > 0) {
       addBtn("", "Refile", "▤", "Refile to a project", function () { openProjectPicker(item.id); });
@@ -652,7 +652,7 @@
 
     renderColumn("now", summary.now, "No active NEXT tasks. Promote one from Inbox or Waitlist.");
     renderColumn("inbox", summary.inbox, "Inbox is empty — add a task above.");
-    renderColumn("todo", summary.todo, "No TODO actions. Refile inbox items into a project.");
+    renderColumn("todo", summary.todo, "No todo actions. Refile inbox items into a project.");
     renderColumn("waitlist", summary.waitlist, "Nothing parked or blocked.");
 
     var DONE_LIMIT = 30;
@@ -779,12 +779,12 @@
 
   function commitMove(fp, targetCol, opts, label) {
     var labels = {
-      now: "Set NEXT",
+      now: "Set Next",
       inbox: "Moved to Inbox",
-      waitlist: "Set WAITING",
-      todo: "Back to TODO",
-      done: "Marked DONE",
-      cancelled: "Marked CANCELLED"
+      waitlist: "Set Waiting",
+      todo: "Back to Todo",
+      done: "Marked Done",
+      cancelled: "Marked Cancelled"
     };
     return runMutation(function (st) {
       var id = Org.findItemByFingerprint(st, fp);
