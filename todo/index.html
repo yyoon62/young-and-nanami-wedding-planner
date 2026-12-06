@@ -100,31 +100,39 @@
 
     <!-- View tabs: active board vs completed -->
     <nav id="viewTabs" class="view-tabs" aria-label="Views">
+      <button type="button" data-view="board" class="vtab active">TODO <span class="mcount" data-count="todo">0</span></button>
       <button type="button" data-view="inbox" class="vtab">Inbox <span class="mcount vcount-inbox" data-count="inbox">0</span></button>
-      <button type="button" data-view="board" class="vtab active">Now</button>
-      <button type="button" data-view="projects" class="vtab">Projects <span class="mcount vcount-stuck" data-count="stuck"></span></button>
-      <button type="button" data-view="done" class="vtab">Done <span class="mcount" data-count="done">0</span></button>
+      <button type="button" data-view="done" class="vtab">DONE <span class="mcount" data-count="done">0</span></button>
     </nav>
 
     <!-- Mobile section jump tabs -->
     <nav id="mobileTabs" class="mobile-tabs" aria-label="Jump to column">
-      <button type="button" data-col="now" class="mtab active">Now <span class="mcount" data-count="now">0/3</span></button>
-      <button type="button" data-col="waitlist" class="mtab">Waitlist <span class="mcount" data-count="waitlist">0</span></button>
+      <button type="button" data-col="now" class="mtab active">NEXT <span class="mcount" data-count="now">0/3</span></button>
+      <button type="button" data-col="todo" class="mtab">TODO <span class="mcount" data-count="todo">0</span></button>
+      <button type="button" data-col="waitlist" class="mtab">WAITING <span class="mcount" data-count="waitlist">0</span></button>
     </nav>
 
-    <!-- Board: Now | Waitlist -->
+    <!-- Board: NEXT | TODO | WAITING -->
     <section id="board" class="board" aria-label="TODO columns">
       <div class="col col-now" data-col="now">
         <div class="col-hdr">
-          <h2>Now <span class="kw-pill kw-next">NEXT</span></h2>
+          <h2>NEXT <span class="kw-pill kw-next">max 3</span></h2>
           <span class="col-count" id="count-now">0 / 3</span>
         </div>
         <div class="col-list" id="list-now" data-drop-col="now"></div>
       </div>
 
+      <div class="col col-todo" data-col="todo">
+        <div class="col-hdr">
+          <h2>TODO <span class="kw-pill kw-todo">projects.org</span></h2>
+          <span class="col-count" id="count-todo">0</span>
+        </div>
+        <div class="col-list" id="list-todo" data-drop-col="todo"></div>
+      </div>
+
       <div class="col col-waitlist" data-col="waitlist">
         <div class="col-hdr">
-          <h2>Waitlist <span class="kw-pill kw-waiting">WAITING</span></h2>
+          <h2>WAITING <span class="kw-pill kw-waiting">blocked</span></h2>
           <span class="col-count" id="count-waitlist">0</span>
         </div>
         <div class="col-list" id="list-waitlist" data-drop-col="waitlist"></div>
@@ -140,20 +148,14 @@
         </div>
         <div class="col-list" id="list-inbox" data-drop-col="inbox"></div>
       </div>
-      <p class="view-hint">Triage each item: → Now, ⏸ Wait, → Project, or ✓ Done.</p>
-    </section>
-
-    <!-- Projects tab (projects.org): each project with its open tasks -->
-    <section id="projectsView" class="single-view hide" aria-label="Projects">
-      <p class="view-hint">One heading per project in <code>projects.org</code>. Each project needs a NEXT in Now (tagged with the project), or it shows as stuck.</p>
-      <div id="projectsList" class="projects-list"></div>
+      <p class="view-hint">Triage each item: NEXT, WAITING, Refile to a project, or DONE.</p>
     </section>
 
     <!-- Completed tab (DONE / CANCELLED) -->
     <section id="doneView" class="single-view hide" aria-label="Completed tasks">
       <div class="col col-done" data-col="done">
         <div class="col-hdr">
-          <h2>Done <span class="kw-pill kw-done">DONE</span></h2>
+          <h2>DONE <span class="kw-pill kw-done">closed</span></h2>
           <span class="col-count" id="count-done">0</span>
         </div>
         <div class="col-list" id="list-done" data-drop-col="done"></div>
@@ -227,7 +229,7 @@
 <div id="projectModal" class="tmodal hide" role="dialog" aria-modal="true" aria-labelledby="projectTitle">
   <div class="tmodal-box">
     <div class="tmodal-hdr">
-      <h2 id="projectTitle">Move to which project?</h2>
+      <h2 id="projectTitle">Refile to which project?</h2>
       <button type="button" class="tbtn icon-only" data-close-modal="projectModal" aria-label="Close">&times;</button>
     </div>
     <p id="projectSubtitle" class="modal-sub"></p>

@@ -509,9 +509,27 @@
     if (!loc) return { ok: false, error: "NOT_FOUND" };
 
     var target = String(targetColumn || "").toLowerCase();
-    var validTargets = { inbox: 1, now: 1, waitlist: 1, done: 1, cancelled: 1, someday: 1, project: 1 };
+    var validTargets = { inbox: 1, now: 1, waitlist: 1, done: 1, cancelled: 1, someday: 1, project: 1, todo: 1 };
     if (!validTargets[target]) return { ok: false, error: "INVALID_TARGET" };
     var projectSec = null;
+    // TODO: back to the item's project (matched by tag); without a project tag, to the Inbox.
+    if (target === "todo") {
+      if (loc.file === "projects" && loc.item.keyword === "TODO") return { ok: false, error: "NOOP" };
+      var home = null;
+      if (state.projectsDoc && loc.item.tags) {
+        state.projectsDoc.sections.forEach(function (sec) {
+          if (!home && sec.tags && sharesTag(loc.item.tags, sec.tags)) home = sec;
+        });
+      }
+      if (home) {
+        target = "project";
+        opts = Object.assign({}, opts, { projectName: home.name });
+      } else if (loc.file === "inbox") {
+        return { ok: false, error: "NOOP" };
+      } else {
+        target = "inbox";
+      }
+    }
     if (target === "project") {
       projectSec = findProjectSection(state, opts.projectName);
       if (!projectSec) return { ok: false, error: "NO_PROJECT" };
@@ -708,8 +726,16 @@
         });
       });
     }
+    // All open TODO actions across projects.org, in file order (project grouped).
+    var todo = [];
+    projects.forEach(function (p) {
+      p.items.forEach(function (it) {
+        if (it.keyword === "TODO") todo.push(it);
+      });
+    });
     return {
       projects: projects,
+      todo: todo,
       now: now,
       inbox: itemsOf(state.inboxDoc, "inbox"),
       waitlist: waitlist,
