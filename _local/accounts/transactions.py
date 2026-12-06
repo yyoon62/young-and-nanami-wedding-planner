@@ -521,7 +521,7 @@ def period_snapshot(db, start, end, view, *, show_pending=False, household_match
     # selected view, even if the viewer is authorized to switch to Household.
     suggested = _internal_suggestions(r for r in rows if view == "Household" or r["eff_owner"] in (view, "Joint"))
     result = Snapshot()
-    result.coverage = _dicts(db.execute("""SELECT a.nickname, a.currency, a.institution,
+    result.coverage = _dicts(db.execute("""SELECT a.nickname, a.currency, a.institution, a.kind,
         l.source IS NOT NULL AS linked, c.start_at, c.end_at
         FROM accounts a LEFT JOIN source_links l ON l.local=a.id
         LEFT JOIN transaction_coverage c ON c.source=l.source AND c.account_id=a.id AND c.currency=a.currency

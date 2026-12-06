@@ -27,8 +27,9 @@ from decimal import Decimal, localcontext
 from statistics import median
 import re
 
-from transactions import _midnight, period_snapshot
+from transactions import _midnight, period_snapshot, utc_date
 from tx_categories import INCOME, is_transfer_category
+from tx_periods import CASHLIKE
 
 SAVINGS = "Savings & investing"
 INTEREST = re.compile(r"interest|dividend|\bdiv\b|\bint\b", re.I)
@@ -81,11 +82,16 @@ def analyse(db, view, currency, today, *, months_back=None):
     accounts = [c for c in snap.coverage if c["currency"] == currency]
     linked = [c for c in accounts if c["linked"]]
 
-    def covered(month):
+    def covered(month, only=None):
         lo, hi = (_midnight(d) for d in _bounds(month))
-        return bool(linked) and all(c["start_at"] is not None and c["start_at"] <= lo and c["end_at"] >= hi for c in linked)
+        pool = [c for c in linked if only is None or (c["kind"] or "").casefold() in only]
+        return bool(pool) and all(c["start_at"] is not None and c["start_at"] <= lo and c["end_at"] >= hi for c in pool)
 
-    by_month = {k: dict(month=k, covered=covered(k), pay=ZERO, one_offs=ZERO, interest=ZERO, spending=ZERO, to_investing=ZERO, into_brokerage=ZERO,
+    # Cash and card accounts whose synced history starts after the first month shown (or never did): the reason a month is partial.
+    cash_gaps = [dict(name=c["nickname"], since=None if c["start_at"] is None else utc_date(c["start_at"]))
+                 for c in linked if (c["kind"] or "").casefold() in CASHLIKE
+                 and (c["start_at"] is None or c["start_at"] > _midnight(start))]
+    by_month = {k: dict(month=k, covered=covered(k), cash_covered=covered(k, CASHLIKE), pay=ZERO, one_offs=ZERO, interest=ZERO, spending=ZERO, to_investing=ZERO, into_brokerage=ZERO,
                         to_confirm=ZERO, biggest_credit=ZERO, rows=0, suggested_rows=0, suggested_spending=ZERO,
                         suggested_transfer_out=ZERO, one_off_rows=0) for k in keys}
     sources = defaultdict(int)
@@ -132,7 +138,7 @@ def analyse(db, view, currency, today, *, months_back=None):
             m[name] = _med(window) if m["covered"] and len(window) >= need else None
     covered_months = [m for m in out if m["covered"]]
     return dict(view=view, currency=currency, today=today, start=start, end=end, months=out, empty=False,
-                rows_by_source=dict(sources), uncovered=[m["month"] for m in out if not m["covered"]],
+                cash_gaps=cash_gaps, rows_by_source=dict(sources), uncovered=[m["month"] for m in out if not m["covered"]],
                 no_coverage_accounts=[dict(kind=c["nickname"], institution=c["institution"]) for c in accounts if not c["linked"]],
                 partly_covered_accounts=sum(1 for c in linked if c["start_at"] is None),
                 typical=(covered_months[-1]["median12"] or covered_months[-1]["median3"]) if covered_months else None,

@@ -15,6 +15,7 @@
   --alert-bg: #fbe3e1; --alert-border: #e6b8b3; --danger-hover: #732c19;
   --demo-border: #d6c278; --demo-bg: #fdf8e7; --ok-border: #bdd2bf; --ok-bg: #eef6ef; --shadow: 60 40 30;
   --radius: 12px;
+  --sv-up: #2a78d6; --sv-down: #e34948;   /* diverging poles: saved / overspent (validated on this surface) */
 }
 
 /* Dark mode: follows the device unless the nav toggle pinned a choice (cookie -> <html data-theme>). */
@@ -30,7 +31,7 @@
   --surface-alt: #1d1816; --surface-sunk: #2a221f; --row-hover: #29211e; --hairline: #2e2622; --hover: #3a2f2a;
   --rose-border: #6b3f48; --warn-bg: #3a2c12; --warn-bg-strong: #4a3816; --warn-text: #f2c97a; --warn-border: #6b5222;
   --alert-bg: #3d211c; --alert-border: #7a3a30; --danger-hover: #f6ab99;
-  --demo-border: #6b5d2a; --demo-bg: #2b2614; --ok-border: #3d5a40; --ok-bg: #1d2a1f; --shadow: 0 0 0;
+  --demo-border: #6b5d2a; --demo-bg: #2b2614; --ok-border: #3d5a40; --ok-bg: #1d2a1f; --shadow: 0 0 0; --sv-up: #3987e5; --sv-down: #e66767;
   }
 }
 :root[data-theme=dark] {
@@ -44,7 +45,7 @@
   --surface-alt: #1d1816; --surface-sunk: #2a221f; --row-hover: #29211e; --hairline: #2e2622; --hover: #3a2f2a;
   --rose-border: #6b3f48; --warn-bg: #3a2c12; --warn-bg-strong: #4a3816; --warn-text: #f2c97a; --warn-border: #6b5222;
   --alert-bg: #3d211c; --alert-border: #7a3a30; --danger-hover: #f6ab99;
-  --demo-border: #6b5d2a; --demo-bg: #2b2614; --ok-border: #3d5a40; --ok-bg: #1d2a1f; --shadow: 0 0 0;
+  --demo-border: #6b5d2a; --demo-bg: #2b2614; --ok-border: #3d5a40; --ok-bg: #1d2a1f; --shadow: 0 0 0; --sv-up: #3987e5; --sv-down: #e66767;
 }
 :root[data-theme=light] { color-scheme: light; }
 .sitenav a.theme-toggle { color: var(--text-muted); border: 1px dashed var(--border-strong); }
@@ -963,3 +964,28 @@ tr.rate-change td { background: var(--warn-bg); color: var(--warn-text); font-si
 .hist-rough { stroke-dasharray: 5 4; }
 .hist-rough-note { margin-top: .3rem; }
 /* ==== L19c end ==== */
+
+/* Saved each month (Transactions): diverging columns, thin marks, text in text tokens, never the series colour. */
+.tx-saved { margin-top: .9rem; }
+.sv-plot { display: block; width: 100%; max-width: 30rem; height: auto; margin: .4rem 0; }
+.sv-head { margin: .2rem 0 .4rem; color: var(--text-secondary); }
+.sv-num { color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; }
+.sv-up { fill: var(--sv-up); }
+.sv-down { fill: var(--sv-down); }
+.sv-part { opacity: .5; }
+.sv-zero { stroke: var(--border-strong); stroke-width: 1; }
+.sv-axis, .sv-val { font: 13px system-ui, sans-serif; }
+.sv-axis { fill: var(--text-muted); }
+.sv-val { fill: var(--text); font-weight: 700; }
+.sv-hit { fill: transparent; }
+.sv-col:hover .sv-hit, .sv-col:focus .sv-hit { fill: var(--row-hover); }
+.sv-legend { display: flex; flex-wrap: wrap; gap: .3rem 1rem; margin: .3rem 0; color: var(--text-secondary); font-size: .85rem; }
+.sv-key { display: inline-block; width: .7rem; height: .7rem; border-radius: 2px; vertical-align: -1px; margin-right: .25rem; }
+.sv-key.sv-up { background: var(--sv-up); }
+.sv-key.sv-down { background: var(--sv-down); }
+.sv-table { margin-top: .4rem; }
+.sv-table summary { width: fit-content; cursor: pointer; color: var(--accent-strong); }
+.sv-table table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: .85rem; }
+.sv-table th, .sv-table td { padding: .25rem .4rem; text-align: right; border-bottom: 1px solid var(--border); }
+.sv-table th:first-child, .sv-table caption { text-align: left; }
+.sv-table caption { color: var(--text-muted); margin: .5rem 0 .25rem; }
