@@ -72,7 +72,7 @@
     inboxSha: null,
     lastSyncedAt: null,
     busy: false,
-    showAllDone: false,
+    expanded: {},
     compact: localStorage.getItem("planner_todo_compact_v1") === "1",
     mobileCol: "now",
     filterTags: [],
@@ -715,19 +715,7 @@
     renderColumn("todo", summary.todo.filter(matchesFilter), "No todo actions. Refile inbox items into a project.");
     renderColumn("waitlist", summary.waitlist.filter(matchesFilter), "Nothing parked or blocked.");
 
-    var DONE_LIMIT = 30;
-    var doneAll = summary.done.filter(matchesFilter);
-    var doneItems = state.showAllDone ? doneAll : doneAll.slice(0, DONE_LIMIT);
-    renderColumn("done", doneItems, "Drag completed tasks here.");
-    var toggleBtn = $("toggleDoneBtn");
-    if (doneAll.length > DONE_LIMIT) {
-      toggleBtn.classList.remove("hide");
-      toggleBtn.textContent = state.showAllDone
-        ? "Show fewer"
-        : "Show all " + doneAll.length + " completed";
-    } else {
-      toggleBtn.classList.add("hide");
-    }
+    renderColumn("done", summary.done.filter(matchesFilter), "Drag completed tasks here.");
 
     // View tabs: TODO (NEXT | TODO | WAITING) | Inbox | DONE
     $("board").classList.toggle("hide", state.view !== "board");
@@ -778,9 +766,14 @@
     openModal("projectModal");
   }
 
+  // Max cards shown per column until "Show all" is pressed (Next is capped at 3 anyway).
+  var COLUMN_LIMITS = { inbox: 15, todo: 12, waitlist: 10, done: 10 };
+
   function renderColumn(colKey, items, emptyText) {
     var list = $("list-" + colKey);
     list.textContent = "";
+    var oldBtn = list.parentNode.querySelector(".show-more");
+    if (oldBtn) oldBtn.remove();
     if (items.length === 0) {
       var empty = document.createElement("div");
       empty.className = "empty-col";
@@ -788,9 +781,22 @@
       list.appendChild(empty);
       return;
     }
-    items.forEach(function (item) {
+    var limit = COLUMN_LIMITS[colKey];
+    var shown = limit && !state.expanded[colKey] ? items.slice(0, limit) : items;
+    shown.forEach(function (item) {
       list.appendChild(buildCard(item, colKey));
     });
+    if (limit && items.length > limit) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "show-more";
+      btn.textContent = state.expanded[colKey] ? "Show fewer" : "Show all " + items.length;
+      btn.addEventListener("click", function () {
+        state.expanded[colKey] = !state.expanded[colKey];
+        render();
+      });
+      list.parentNode.appendChild(btn);
+    }
   }
 
   /* Move orchestration: enforces Max-3 NEXT and Waitlist reason prompt */
@@ -1060,11 +1066,6 @@
     });
 
     // Show all done toggle
-    $("toggleDoneBtn").addEventListener("click", function () {
-      state.showAllDone = !state.showAllDone;
-      render();
-    });
-
     // Board / Done tabs
     document.querySelectorAll("#viewTabs .vtab").forEach(function (btn) {
       btn.addEventListener("click", function () {
