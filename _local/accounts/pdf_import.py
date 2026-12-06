@@ -21,7 +21,7 @@ import subprocess
 import sys
 
 import pdf_ally, pdf_amex, pdf_bofa, pdf_bofa_card
-from transactions import _merchant, _midnight, install_transactions
+from transactions import _merchant, _midnight, install_transactions, utc_date
 
 MATCH_DAYS = 4
 LIVE = [Path.home() / ".local/share/planner-accounts/accounts.sqlite3"]
@@ -106,7 +106,7 @@ def apply(db, plans, since):
                 [(p["account"], _tx_id(p["account"], tx, seq), p["source"], str(tx.posted), str(tx.amount), p["currency"],
                   tx.description[:512], _merchant(tx.description)) for tx, seq in p["new"]])
             cov = db.execute("SELECT start_at, end_at, revision FROM transaction_coverage WHERE source=?", (p["source"],)).fetchone()
-            if cov and p["last"] >= date.fromtimestamp(cov[0]) - timedelta(days=1) and _midnight(since) < cov[0]:
+            if cov and p["last"] >= utc_date(cov[0]) - timedelta(days=1) and _midnight(since) < cov[0]:
                 db.execute("UPDATE transaction_coverage SET start_at=?, revision=revision+1 WHERE source=?",
                            (_midnight(since), p["source"]))
 

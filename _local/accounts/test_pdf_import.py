@@ -5,7 +5,7 @@ import unittest
 
 from pdf_bofa import Tx
 from pdf_import import apply, plan
-from transactions import monthly_snapshot
+from transactions import utc_date
 from tx_fixture import Fixture, tx
 
 
@@ -41,7 +41,7 @@ class Import(Fixture, unittest.TestCase):
         apply(self.db, plan(self.db, self.rows()), date(2026, 1, 1))
         after = self.db.execute("SELECT start_at FROM transaction_coverage").fetchone()[0]
         self.assertLess(after, before)
-        self.assertEqual(date.fromtimestamp(after), date(2026, 1, 1))
+        self.assertEqual(utc_date(after), date(2026, 1, 1))
 
     def test_two_accounts_with_the_same_digits_are_refused(self):
         self.account("Savings (1234)")
