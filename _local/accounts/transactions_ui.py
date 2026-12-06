@@ -18,6 +18,8 @@ from urllib.parse import parse_qsl, urlencode
 
 from html import escape as _esc  # noqa: F401
 from decimal import Decimal
+from saved_monthly import analyse
+from tx_saved_chart import section as saved_section
 from tx_range import DEFAULT_PERIOD, PERIODS, comparisons as period_comparisons, earliest_date, resolve_span
 from tx_bars import CURRENT, legend_chip, ordered, stacked_bar, tooltip
 from tx_filters import currency_tabs, find_form, min_tabs, month_picker, pending_toggle, period_tabs, recent_months, view_tabs
@@ -515,6 +517,8 @@ def render_transactions(db, query, *, token, allowed_views, can_sync=False, toda
         summary = '<div class="cards">' + "".join(totals) + "</div>" + notes_html()
     if not any(not r["pending"] for r in snap.rows) and totals:
         summary += '<p class="acct-sub">No posted transactions reported for this period in this view.</p>'
+    for currency in sorted(snap.totals):      # months of history, whatever period is open: the trend the one-period card can't show
+        summary += saved_section(analyse(db, f["view"], currency, today, months_back=12), currency)
 
     rows = []
     q = f["q"].casefold().strip()
