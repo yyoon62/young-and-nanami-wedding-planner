@@ -152,6 +152,8 @@ def _flow_label(r):
         return "⚠️ to confirm"
     if r["flow"] == "Pending":
         return "pending"
+    if r["refund"]:
+        return "↩ refund"
     if r["effective_transfer"] and r["category"] and not is_transfer_category(r["category"]):
         return "↔️ transfer"
     return ""
@@ -324,6 +326,8 @@ def _counted(r, flow):
     if r["pending"] or r["effective_transfer"] or r["flow"] == "Review card credit":
         return False
     amount = Decimal(r["amount"])
+    if r["refund"]:                       # a refund lowers spending; it is not money in
+        return flow in ("out", "net")
     return amount > 0 if flow == "in" else amount < 0 if flow == "out" else amount != 0
 
 
@@ -342,8 +346,8 @@ def _summary_card(currency, t, cmp, f):
                 f'{CURRENT if active else ""} title="{title}. {hint}">{text}</a>')
 
     line = ('<div class="tx-sum">'
-            + item("in", "Money in, refunds included; not verified income. Transfers between your own accounts are "
-                   "left out", f'💰 Income <strong>{fmt(t.credits, currency)}</strong>') + " "
+            + item("in", "Money in; not verified income. Refunds in a category reduce spending instead. Transfers between "
+                   "your own accounts are left out", f'💰 Income <strong>{fmt(t.credits, currency)}</strong>') + " "
             + item("out", "Money out. Pending items, transfers between your own accounts and card payments are left "
                    "out", f'💸 Spending <strong>{fmt(t.spending, currency)}</strong>') + " "
             + item("net", "Income minus spending for this period; not measured savings",

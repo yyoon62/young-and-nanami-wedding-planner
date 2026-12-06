@@ -184,6 +184,9 @@ def suggest_monthly(db, view, currency, today, *, context=None):
                     result.possible_transfers += 1
                     continue
                 amount = Decimal(r["amount"])
+                if r["refund"]:
+                    spending -= amount          # same rule as the period totals (transactions._is_refund)
+                    continue
                 credits += amount if amount > 0 else 0
                 spending += -amount if amount < 0 else 0
             monthly.append((month, credits, spending))
