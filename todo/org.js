@@ -189,9 +189,12 @@
       if (/^\*\s+/.test(line)) {
         finishSection();
         var secTitle = line.replace(/^\*\s+/, "").trim();
+        var secTagM = /^(.*?)\s+(:[A-Za-z0-9_@#%:]+:)$/.exec(secTitle);
         currentSection = {
           heading: line,
           title: secTitle,
+          name: secTagM ? secTagM[1].trim() : secTitle,
+          tags: secTagM ? secTagM[2] : "",
           kind: classifySection(secTitle),
           intro: [],
           items: [],
@@ -303,11 +306,35 @@
     return sec;
   }
 
-  function findItemLocation(state, itemId) {
+  function stateFiles(state) {
     var files = [
       { key: "agenda", doc: state.agendaDoc },
       { key: "inbox", doc: state.inboxDoc }
     ];
+    if (state.projectsDoc) files.push({ key: "projects", doc: state.projectsDoc });
+    return files;
+  }
+
+  function tagList(tags) {
+    return String(tags || "").split(":").filter(function (t) { return t.trim(); });
+  }
+
+  function sharesTag(a, b) {
+    var lb = tagList(b);
+    return tagList(a).some(function (t) { return lb.indexOf(t) !== -1; });
+  }
+
+  function findProjectSection(state, name) {
+    if (!state.projectsDoc) return null;
+    for (var i = 0; i < state.projectsDoc.sections.length; i++) {
+      var sec = state.projectsDoc.sections[i];
+      if (sec.name === name || sec.title === name) return sec;
+    }
+    return null;
+  }
+
+  function findItemLocation(state, itemId) {
+    var files = stateFiles(state);
     for (var f = 0; f < files.length; f++) {
       var doc = files[f].doc;
       if (!doc) continue;
@@ -331,10 +358,7 @@
 
   function findItemByFingerprint(state, fp) {
     if (!fp) return null;
-    var files = [
-      { key: "agenda", doc: state.agendaDoc },
-      { key: "inbox", doc: state.inboxDoc }
-    ];
+    var files = stateFiles(state);
     // Prefer exact file + section + title match, then title match anywhere
     var fallback = null;
     for (var f = 0; f < files.length; f++) {
@@ -485,8 +509,13 @@
     if (!loc) return { ok: false, error: "NOT_FOUND" };
 
     var target = String(targetColumn || "").toLowerCase();
-    var validTargets = { inbox: 1, now: 1, waitlist: 1, done: 1, cancelled: 1, someday: 1 };
+    var validTargets = { inbox: 1, now: 1, waitlist: 1, done: 1, cancelled: 1, someday: 1, project: 1 };
     if (!validTargets[target]) return { ok: false, error: "INVALID_TARGET" };
+    var projectSec = null;
+    if (target === "project") {
+      projectSec = findProjectSection(state, opts.projectName);
+      if (!projectSec) return { ok: false, error: "NO_PROJECT" };
+    }
 
     var nowSec = getOrCreateSection(state.agendaDoc, "now", "* Now (NEXT)");
     var isEnteringNow = target === "now" && !(loc.file === "agenda" && loc.section.kind === "now");
@@ -502,12 +531,14 @@
       };
     }
 
-    var targetDoc = target === "inbox" ? state.inboxDoc : state.agendaDoc;
-    var targetFile = target === "inbox" ? "inbox" : "agenda";
+    var targetFile = target === "inbox" ? "inbox" : target === "project" ? "projects" : "agenda";
     var targetSec;
     var newKeyword;
 
-    if (target === "inbox") {
+    if (target === "project") {
+      targetSec = projectSec;
+      newKeyword = "TODO";
+    } else if (target === "inbox") {
       targetSec = getOrCreateSection(state.inboxDoc, "inbox", "* Inbox");
       newKeyword = "TODO";
     } else if (target === "now") {
@@ -545,6 +576,16 @@
       item.keyword = newKeyword;
       item.rawHeading = null;
     }
+    // Leaving a project: carry the project's tag so the board can link it back.
+    if (loc.file === "projects" && target !== "project" && !item.tags && loc.section.tags) {
+      item.tags = "   " + loc.section.tags;
+      item.rawHeading = null;
+    }
+    // Entering a project: its heading already carries the tag.
+    if (target === "project" && item.tags && tagList(item.tags).join(":") === tagList(projectSec.tags).join(":")) {
+      item.tags = "";
+      item.rawHeading = null;
+    }
 
     var now = opts.now instanceof Date ? opts.now : new Date();
     if (target === "done") {
@@ -571,8 +612,9 @@
     }
     targetSec.items.splice(insertAt, 0, item);
 
-    var changedFiles = loc.file === targetFile ? [targetFile] : ["agenda", "inbox"];
-    var verb = target === "done" ? "done" : target === "cancelled" ? "cancel" : "move to " + target;
+    var changedFiles = loc.file === targetFile ? [targetFile] : [loc.file, targetFile];
+    var verb = target === "done" ? "done" : target === "cancelled" ? "cancel"
+      : target === "project" ? "move to project " + projectSec.name.slice(0, 30) : "move to " + target;
     return {
       ok: true,
       item: item,
@@ -644,10 +686,33 @@
       }
       return [];
     }
+    var now = itemsOf(state.agendaDoc, "now");
+    var waitlist = itemsOf(state.agendaDoc, "waitlist");
+    var projects = [];
+    if (state.projectsDoc) {
+      state.projectsDoc.sections.forEach(function (sec) {
+        var open = sec.items.filter(function (it) {
+          return it.keyword !== "DONE" && it.keyword !== "CANCELLED";
+        });
+        var nextItems = sec.tags ? now.filter(function (it) { return sharesTag(it.tags, sec.tags); }) : [];
+        var waitingItems = sec.tags ? waitlist.filter(function (it) { return sharesTag(it.tags, sec.tags); }) : [];
+        var localNext = open.filter(function (it) { return it.keyword === "NEXT"; });
+        projects.push({
+          name: sec.name,
+          tags: sec.tags,
+          section: sec,
+          items: open,
+          nextItems: nextItems.concat(localNext),
+          waitingItems: waitingItems,
+          stuck: nextItems.length + localNext.length === 0
+        });
+      });
+    }
     return {
-      now: itemsOf(state.agendaDoc, "now"),
+      projects: projects,
+      now: now,
       inbox: itemsOf(state.inboxDoc, "inbox"),
-      waitlist: itemsOf(state.agendaDoc, "waitlist"),
+      waitlist: waitlist,
       done: itemsOf(state.agendaDoc, "done"),
       someday: itemsOf(state.agendaDoc, "someday")
     };
@@ -668,6 +733,8 @@
     findItemByFingerprint: findItemByFingerprint,
     fingerprintItem: fingerprintItem,
     parseOrgLinks: parseOrgLinks,
-    getBoardSummary: getBoardSummary
+    getBoardSummary: getBoardSummary,
+    findProjectSection: findProjectSection,
+    sharesTag: sharesTag
   };
 });

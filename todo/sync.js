@@ -148,12 +148,18 @@
     return Promise.all([
       ghFetch(cfg, refPath, null, fetchImpl),
       fetchFile(cfg, "agenda.org", fetchImpl),
-      fetchFile(cfg, "inbox.org", fetchImpl)
+      fetchFile(cfg, "inbox.org", fetchImpl),
+      // projects.org is optional: a missing file just means no Projects tab data
+      fetchFile(cfg, "projects.org", fetchImpl).catch(function (err) {
+        if (err && err.code === "NOT_FOUND") return null;
+        throw err;
+      })
     ]).then(function (results) {
       return {
         headSha: results[0] && results[0].object ? results[0].object.sha : null,
         agenda: results[1],
         inbox: results[2],
+        projects: results[3],
         fetchedAt: new Date()
       };
     });

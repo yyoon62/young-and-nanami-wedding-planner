@@ -49,6 +49,19 @@
     ""
   ].join("\n");
 
+  var DEMO_PROJECTS = [
+    "#+TITLE: Projects",
+    "",
+    "* Kitchen refresh   :kitchen:",
+    "** TODO Measure cabinet doors",
+    "** TODO Get two quotes for countertop",
+    "",
+    "* Garden for spring   :garden:",
+    "** TODO Pick seed list",
+    "** TODO Build raised bed",
+    ""
+  ].join("\n");
+
   var state = {
     cfg: Sync.loadConfig(),
     demo: false,
@@ -62,7 +75,13 @@
     showAllDone: false,
     compact: localStorage.getItem("planner_todo_compact_v1") === "1",
     mobileCol: "now",
-    view: localStorage.getItem("planner_todo_view_v1") === "done" ? "done" : "board",
+    view: (function () {
+      var v = localStorage.getItem("planner_todo_view_v1");
+      return ["inbox", "board", "projects", "done"].indexOf(v) !== -1 ? v : "board";
+    })(),
+    projectsDoc: null,
+    projectsSha: null,
+    pendingProjectFp: null,
     dragItemId: null,
     pendingWait: null,
     pendingSwap: null,
@@ -122,6 +141,11 @@
     setSyncBadge("", "Not connected");
   }
 
+  function applyProjects(file) {
+    state.projectsSha = file ? file.sha : null;
+    state.projectsDoc = file ? Org.parseOrgFile(file.text, "projects") : null;
+  }
+
   function showBoardView() {
     $("connectView").classList.add("hide");
     $("boardView").classList.remove("hide");
@@ -132,6 +156,7 @@
     state.demo = true;
     state.agendaDoc = Org.parseOrgFile(DEMO_AGENDA, "agenda");
     state.inboxDoc = Org.parseOrgFile(DEMO_INBOX, "inbox");
+    state.projectsDoc = Org.parseOrgFile(DEMO_PROJECTS, "projects");
     state.lastSyncedAt = new Date();
     showBoardView();
     setSyncBadge("ok", "Demo mode");
@@ -157,6 +182,7 @@
       state.inboxSha = data.inbox.sha;
       state.agendaDoc = Org.parseOrgFile(data.agenda.text, "agenda");
       state.inboxDoc = Org.parseOrgFile(data.inbox.text, "inbox");
+      applyProjects(data.projects);
       state.lastSyncedAt = data.fetchedAt;
       state.busy = false;
       $("refreshBtn").disabled = false;
@@ -196,6 +222,7 @@
     // Snapshot previous text so we can roll back cleanly if non-conflict save fails
     var prevAgendaText = Org.serializeOrgFile(state.agendaDoc);
     var prevInboxText = Org.serializeOrgFile(state.inboxDoc);
+    var prevProjectsText = state.projectsDoc ? Org.serializeOrgFile(state.projectsDoc) : null;
 
     function attempt(isRetry) {
       var res = mutator(state);
@@ -216,6 +243,13 @@
           sha: state.inboxSha
         });
       }
+      if (res.changedFiles.indexOf("projects") !== -1 && state.projectsDoc) {
+        files.push({
+          path: "projects.org",
+          text: Org.serializeOrgFile(state.projectsDoc),
+          sha: state.projectsSha
+        });
+      }
 
       state.busy = true;
       setSyncBadge("", "Saving…");
@@ -225,6 +259,7 @@
         if (commit.headSha) state.headSha = commit.headSha;
         if (commit.fileShas["agenda.org"]) state.agendaSha = commit.fileShas["agenda.org"];
         if (commit.fileShas["inbox.org"]) state.inboxSha = commit.fileShas["inbox.org"];
+        if (commit.fileShas["projects.org"]) state.projectsSha = commit.fileShas["projects.org"];
         state.lastSyncedAt = new Date();
         state.busy = false;
         setSyncBadge("ok", "Synced · just now");
@@ -240,6 +275,7 @@
             state.inboxSha = fresh.inbox.sha;
             state.agendaDoc = Org.parseOrgFile(fresh.agenda.text, "agenda");
             state.inboxDoc = Org.parseOrgFile(fresh.inbox.text, "inbox");
+            applyProjects(fresh.projects);
             state.busy = false;
             return attempt(true);
           });
@@ -247,6 +283,7 @@
         // Roll back local state on error
         state.agendaDoc = Org.parseOrgFile(prevAgendaText, "agenda");
         state.inboxDoc = Org.parseOrgFile(prevInboxText, "inbox");
+        if (prevProjectsText !== null) state.projectsDoc = Org.parseOrgFile(prevProjectsText, "projects");
         state.busy = false;
         setSyncBadge("bad", "Save failed");
         render();
@@ -412,6 +449,15 @@
       waitBtn.textContent = state.compact ? "⏸" : "⏸ Wait"; waitBtn.title = "Move to Waitlist";
       waitBtn.addEventListener("click", function () { handleMoveRequest(item.id, "waitlist"); });
       actions.appendChild(waitBtn);
+    }
+
+    if (colKey === "inbox" && state.projectsDoc && state.projectsDoc.sections.length > 0) {
+      var projBtn = document.createElement("button");
+      projBtn.type = "button";
+      projBtn.className = "cbtn";
+      projBtn.textContent = state.compact ? "▤" : "→ Project"; projBtn.title = "Move into a project";
+      projBtn.addEventListener("click", function () { openProjectPicker(item.id); });
+      actions.appendChild(projBtn);
     }
 
     if (colKey === "done") {
@@ -594,7 +640,9 @@
     if (!state.agendaDoc || !state.inboxDoc) return;
     var summary = Org.getBoardSummary(state);
 
+    var stuckCount = summary.projects.filter(function (p) { return p.stuck; }).length;
     var counts = {
+      stuck: stuckCount ? "⚠ " + stuckCount : "",
       now: summary.now.length + " / " + Org.MAX_NEXT,
       inbox: String(summary.inbox.length),
       waitlist: String(summary.waitlist.length),
@@ -608,11 +656,12 @@
     $("count-done").textContent = counts.done;
 
     document.querySelectorAll("[data-count]").forEach(function (el) {
-      el.textContent = counts[el.dataset.count] || "0";
+      el.textContent = counts[el.dataset.count] !== undefined ? counts[el.dataset.count] : "0";
     });
 
     renderColumn("now", summary.now, "No active NEXT tasks. Promote one from Inbox or Waitlist.");
     renderColumn("inbox", summary.inbox, "Inbox is empty — add a task above.");
+    renderProjects(summary.projects);
     renderColumn("waitlist", summary.waitlist, "Nothing parked or blocked.");
 
     var DONE_LIMIT = 30;
@@ -628,11 +677,12 @@
       toggleBtn.classList.add("hide");
     }
 
-    // Board vs Done tab
-    var onDone = state.view === "done";
-    $("board").classList.toggle("hide", onDone);
-    $("doneView").classList.toggle("hide", !onDone);
-    $("boardView").classList.toggle("view-done", onDone);
+    // View tabs: Inbox | Now (board) | Projects | Done
+    $("board").classList.toggle("hide", state.view !== "board");
+    $("inboxView").classList.toggle("hide", state.view !== "inbox");
+    $("projectsView").classList.toggle("hide", state.view !== "projects");
+    $("doneView").classList.toggle("hide", state.view !== "done");
+    $("boardView").classList.toggle("view-single", state.view !== "board");
     document.querySelectorAll("#viewTabs .vtab").forEach(function (btn) {
       btn.classList.toggle("active", btn.dataset.view === state.view);
     });
@@ -646,6 +696,102 @@
     document.querySelectorAll("#mobileTabs .mtab").forEach(function (btn) {
       btn.classList.toggle("active", btn.dataset.col === state.mobileCol);
     });
+  }
+
+  function renderProjects(projects) {
+    var wrap = $("projectsList");
+    wrap.textContent = "";
+    if (!state.projectsDoc) {
+      var none = document.createElement("div");
+      none.className = "empty-col";
+      none.textContent = "No projects.org in the repo yet.";
+      wrap.appendChild(none);
+      return;
+    }
+    if (projects.length === 0) {
+      var empty = document.createElement("div");
+      empty.className = "empty-col";
+      empty.textContent = "No projects yet. Add a top-level heading to projects.org.";
+      wrap.appendChild(empty);
+      return;
+    }
+    projects.forEach(function (p) {
+      var box = document.createElement("div");
+      box.className = "col project" + (p.stuck ? " is-stuck" : "");
+
+      var hdr = document.createElement("div");
+      hdr.className = "col-hdr";
+      var h = document.createElement("h2");
+      h.textContent = p.name + " ";
+      if (p.tags) {
+        var tag = document.createElement("span");
+        tag.className = "kw-pill kw-todo";
+        tag.textContent = p.tags.replace(/^:|:$/g, "").replace(/:/g, " ");
+        h.appendChild(tag);
+      }
+      hdr.appendChild(h);
+      var cnt = document.createElement("span");
+      cnt.className = "col-count";
+      cnt.textContent = p.items.length + " open";
+      hdr.appendChild(cnt);
+      box.appendChild(hdr);
+
+      var next = document.createElement("div");
+      next.className = "project-next" + (p.stuck ? " stuck" : "");
+      if (p.stuck) {
+        next.textContent = "⚠ Stuck: no NEXT action. Tap → Now on a task below.";
+      } else {
+        next.textContent = "▶ NEXT: " + p.nextItems.map(function (it) { return it.title; }).join(" · ");
+      }
+      box.appendChild(next);
+      if (p.waitingItems.length) {
+        var w = document.createElement("div");
+        w.className = "project-next waiting";
+        w.textContent = "⏸ Waiting: " + p.waitingItems.map(function (it) { return it.title; }).join(" · ");
+        box.appendChild(w);
+      }
+
+      var list = document.createElement("div");
+      list.className = "col-list";
+      var todo = p.items.filter(function (it) { return it.keyword !== "NEXT"; });
+      if (todo.length === 0) {
+        var e = document.createElement("div");
+        e.className = "empty-col";
+        e.textContent = "No other tasks.";
+        list.appendChild(e);
+      }
+      todo.forEach(function (item) { list.appendChild(buildCard(item, "project")); });
+      box.appendChild(list);
+      wrap.appendChild(box);
+    });
+  }
+
+  function openProjectPicker(itemId) {
+    var loc = Org.findItemLocation(state, itemId);
+    if (!loc || !state.projectsDoc) return;
+    state.pendingProjectFp = Org.fingerprintItem(loc);
+    $("projectSubtitle").textContent = loc.item.title;
+    var list = $("projectChoices");
+    list.textContent = "";
+    state.projectsDoc.sections.forEach(function (sec) {
+      var row = document.createElement("div");
+      row.className = "swap-item";
+      var label = document.createElement("span");
+      label.className = "swap-item-title";
+      label.textContent = sec.name;
+      row.appendChild(label);
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "pbtn";
+      btn.textContent = "Move here";
+      btn.addEventListener("click", function () {
+        closeModal("projectModal");
+        commitMove(state.pendingProjectFp, "project", { projectName: sec.name }, "Moved to " + sec.name);
+      });
+      row.appendChild(btn);
+      list.appendChild(row);
+    });
+    openModal("projectModal");
   }
 
   function renderColumn(colKey, items, emptyText) {

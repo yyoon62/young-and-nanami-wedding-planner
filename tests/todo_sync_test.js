@@ -40,6 +40,7 @@ async function run() {
   assert.strictEqual(fetched.agenda.sha, "sha_a1");
   assert.strictEqual(fetched.inbox.sha, "sha_i1");
   assert.strictEqual(fetched.agenda.text, "* Now (NEXT)\n");
+  assert.strictEqual(fetched.projects, null); // projects.org missing -> null, not an error
   console.log("PASS fetchOrgFiles fetches headSha, agenda.org, and inbox.org");
 
   // 3. Single-file commit uses Contents PUT and detects 409 conflict
