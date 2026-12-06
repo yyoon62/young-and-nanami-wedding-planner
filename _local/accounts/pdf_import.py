@@ -11,17 +11,16 @@ Rules (see the review notes in the project handoff):
 Prints counts and totals only; never descriptions.
 """
 import argparse
-from collections import Counter
-from datetime import date, timedelta
-from decimal import Decimal
-import hashlib
+import json
+from datetime import date
 from pathlib import Path
 import sqlite3
 import subprocess
 import sys
 
 import pdf_ally, pdf_amex, pdf_bofa, pdf_bofa_card
-from transactions import _merchant, _midnight, install_transactions, utc_date
+from stmt_apply import apply, plan, report
+from transactions import install_transactions
 
 MATCH_DAYS = 4
 LIVE = [Path.home() / ".local/share/planner-accounts/accounts.sqlite3"]
@@ -58,57 +57,10 @@ def load(root, since):
     return rows, problems
 
 
-def _tx_id(account, tx, seq):
-    key = f"{account}|{tx.posted}|{tx.amount}|{tx.description}|{seq}"
-    return "pdf:" + hashlib.sha256(key.encode()).hexdigest()[:40]
-
-
-def plan(db, rows):
-    """-> {last4: dict(account, source, currency, new=[(Tx, seq)], matched, stored_unmatched, covered)}"""
-    out = {}
-    for last4, txs in rows.items():
-        found = db.execute("""SELECT a.id, l.source, a.currency FROM accounts a
-                              JOIN source_links l ON l.local=a.id WHERE a.nickname LIKE ?""", (f"%({last4})%",)).fetchall()
-        if len(found) != 1:
-            raise SystemExit(f"account ({last4}): expected exactly one linked account, found {len(found)}")
-        account, source, currency = found[0]
-        stored = [(date.fromisoformat(d), Decimal(a), tid) for d, a, tid in db.execute(
-            """SELECT posted_date, amount, tx_id FROM account_transactions
-               WHERE account_id=? AND pending=0 AND posted_date IS NOT NULL""", (account,))]
-        done = {tid for _, _, tid in stored}                       # already imported from statements
-        unused = [s for s in stored if not s[2].startswith("pdf:")]  # only SimpleFIN rows can "match"
-        seen, new, matched = Counter(), [], 0
-        for tx in sorted(txs, key=lambda t: (t.posted, str(t.amount), t.description)):
-            seq = seen[(tx.posted, tx.amount, tx.description)]
-            seen[(tx.posted, tx.amount, tx.description)] += 1
-            if _tx_id(account, tx, seq) in done:
-                matched += 1
-                continue
-            hit = next((s for s in unused if s[1] == tx.amount and abs((s[0] - tx.posted).days) <= MATCH_DAYS), None)
-            if hit:
-                unused.remove(hit)
-                matched += 1
-            else:
-                new.append((tx, seq))
-        lo, hi = (min(t.posted for t in txs), max(t.posted for t in txs)) if txs else (None, None)
-        leftovers = [s for s in unused if lo and lo <= s[0] <= hi and not s[2].startswith("pdf:")]
-        out[last4] = dict(account=account, source=source, currency=currency, new=new, matched=matched,
-                          stored_unmatched=len(leftovers), first=lo, last=hi)
-    return out
-
-
-def apply(db, plans, since):
-    with db:
-        for p in plans.values():
-            db.executemany("""INSERT INTO account_transactions (account_id, tx_id, source, posted_date, pending_date,
-                amount, currency, description, payee, merchant, pending, pending_active, category)
-                VALUES (?,?,?,?,NULL,?,?,?,'',?,0,0,'') ON CONFLICT(account_id,tx_id) DO NOTHING""",
-                [(p["account"], _tx_id(p["account"], tx, seq), p["source"], str(tx.posted), str(tx.amount), p["currency"],
-                  tx.description[:512], _merchant(tx.description)) for tx, seq in p["new"]])
-            cov = db.execute("SELECT start_at, end_at, revision FROM transaction_coverage WHERE source=?", (p["source"],)).fetchone()
-            if cov and p["last"] >= utc_date(cov[0]) - timedelta(days=1) and _midnight(since) < cov[0]:
-                db.execute("UPDATE transaction_coverage SET start_at=?, revision=revision+1 WHERE source=?",
-                           (_midnight(since), p["source"]))
+def transfer_set(path):
+    if not path:
+        return frozenset()
+    return frozenset((str(r["account"]), r["date"], r["amount"]) for r in json.loads(path.read_text()))
 
 
 def main(argv=None):
@@ -116,6 +68,7 @@ def main(argv=None):
     ap.add_argument("--db", required=True, type=Path, help="a COPY of the accounts database")
     ap.add_argument("--statements", type=Path, default=Path.home() / "private-statements")
     ap.add_argument("--since", type=date.fromisoformat, default=date(2026, 1, 1))
+    ap.add_argument("--transfers", type=Path, help='JSON list of {"account","date","amount"} rows to store as transfers')
     ap.add_argument("--apply", action="store_true")
     a = ap.parse_args(argv)
     if a.db.resolve() in [p.resolve() for p in LIVE]:
@@ -126,12 +79,8 @@ def main(argv=None):
         raise SystemExit("aborting: fix the statements above first")
     db = sqlite3.connect(a.db)
     install_transactions(db)
-    plans = plan(db, rows)
-    for last4, p in sorted(plans.items()):
-        inc = sum(t.amount for t, _ in p["new"] if t.amount > 0)
-        out = sum(t.amount for t, _ in p["new"] if t.amount < 0)
-        print(f"({last4}) {p['first']}..{p['last']}: statement rows {len(p['new']) + p['matched']}, already stored {p['matched']}, "
-              f"to add {len(p['new'])} (in {inc}, out {out}); stored rows with no statement match: {p['stored_unmatched']}")
+    plans = plan(db, rows, transfer_set(a.transfers))
+    print("\n".join(report(plans)))
     if a.apply:
         apply(db, plans, a.since)
         print("applied to", a.db)
