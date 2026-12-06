@@ -653,3 +653,15 @@
 }
 
 .pill.proj { background: var(--grey-tint); color: var(--muted); font-weight: 600; }
+
+/* Project filter: clickable tag pills */
+.col-stack { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.col-stack .col { min-height: 0; }
+@media (max-width: 680px) { .col-stack { display: contents; } .mobile-tabs { grid-template-columns: repeat(4, 1fr); } }
+.filter-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 2px 10px; }
+.view-single .filter-bar { display: none; }
+.filter-bar .filter-label { font-size: 12px; color: var(--muted); margin-right: 2px; }
+.filter-bar .filter-clear { font-size: 12px; color: var(--rose-deep); background: none; border: 0; cursor: pointer; padding: 2px 6px; }
+.pill.tag { cursor: pointer; user-select: none; }
+.pill.tag:hover { filter: brightness(0.95); text-decoration: underline; }
+.pill.tag.active { background: var(--rose-deep); color: #fff; }

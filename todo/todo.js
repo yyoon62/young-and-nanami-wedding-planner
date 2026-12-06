@@ -75,9 +75,10 @@
     showAllDone: false,
     compact: localStorage.getItem("planner_todo_compact_v1") === "1",
     mobileCol: "now",
+    filterTags: [],
     view: (function () {
       var v = localStorage.getItem("planner_todo_view_v1");
-      return ["inbox", "board", "done"].indexOf(v) !== -1 ? v : "board";
+      return ["inbox", "board"].indexOf(v) !== -1 ? v : "board";
     })(),
     projectsDoc: null,
     projectsSha: null,
@@ -353,6 +354,78 @@
     return text.length > max ? text.slice(0, max - 1).trimEnd() + "..." : text;
   }
 
+  function tagsOf(item) {
+    var out = String(item.tags || "").split(":").map(function (t) { return t.trim(); }).filter(Boolean);
+    var loc = Org.findItemLocation(state, item.id);
+    if (loc && loc.file === "projects" && loc.section.tags) {
+      String(loc.section.tags).split(":").forEach(function (t) {
+        t = t.trim();
+        if (t && out.indexOf(t) === -1) out.push(t);
+      });
+    }
+    return out;
+  }
+
+  function matchesFilter(item) {
+    if (!state.filterTags.length) return true;
+    var tags = tagsOf(item);
+    return state.filterTags.some(function (t) { return tags.indexOf(t) !== -1; });
+  }
+
+  // click: show only this project; opt/alt-click: add or remove it; double-click: clear
+  var tagClickTimer = null;
+  function makeTagPill(tag, title) {
+    var el = document.createElement("span");
+    el.className = "pill tag" + (state.filterTags.indexOf(tag) !== -1 ? " active" : "");
+    el.textContent = ":" + tag + ":";
+    el.title = (title || tag) + " — click: filter · opt-click: add/remove · double-click: clear";
+    el.addEventListener("click", function (e) {
+      e.stopPropagation();
+      var i = state.filterTags.indexOf(tag);
+      if (e.altKey) {
+        if (i === -1) state.filterTags.push(tag); else state.filterTags.splice(i, 1);
+      } else {
+        state.filterTags = [tag];
+      }
+      render();
+    });
+    el.addEventListener("dblclick", function (e) {
+      e.stopPropagation();
+      state.filterTags = [];
+      render();
+    });
+    return el;
+  }
+
+  function renderFilterBar() {
+    var bar = $("filterBar");
+    bar.textContent = "";
+    var names = {};
+    var tags = [];
+    if (state.projectsDoc) {
+      state.projectsDoc.sections.forEach(function (sec) {
+        String(sec.tags || "").split(":").forEach(function (t) {
+          t = t.trim();
+          if (t && !names[t]) { names[t] = sec.name; tags.push(t); }
+        });
+      });
+    }
+    if (!tags.length) return;
+    var label = document.createElement("span");
+    label.className = "filter-label";
+    label.textContent = "Projects:";
+    bar.appendChild(label);
+    tags.forEach(function (t) { bar.appendChild(makeTagPill(t, names[t])); });
+    if (state.filterTags.length) {
+      var clear = document.createElement("button");
+      clear.type = "button";
+      clear.className = "filter-clear";
+      clear.textContent = "Clear";
+      clear.addEventListener("click", function () { state.filterTags = []; render(); });
+      bar.appendChild(clear);
+    }
+  }
+
   function buildCard(item, colKey) {
     var card = document.createElement("article");
     card.className = "card" +
@@ -403,21 +476,8 @@
       dPill.textContent = state.compact ? item.closed.slice(5) : "✓ " + item.closed;
       meta.appendChild(dPill);
     }
-    if (colKey === "todo") {
-      var pLoc = Org.findItemLocation(state, item.id);
-      if (pLoc && pLoc.section.tags) {
-        var pPill = document.createElement("span");
-        pPill.className = "pill proj";
-        pPill.textContent = pLoc.section.tags.trim();
-        pPill.title = pLoc.section.name;
-        meta.appendChild(pPill);
-      }
-    }
-    if (item.tags && !state.compact) {
-      var tPill = document.createElement("span");
-      tPill.className = "pill";
-      tPill.textContent = item.tags.trim();
-      meta.appendChild(tPill);
+    if (!state.compact || colKey === "todo") {
+      tagsOf(item).forEach(function (t) { meta.appendChild(makeTagPill(t)); });
     }
     if (meta.childNodes.length > 0) {
       body.appendChild(meta);
@@ -650,20 +710,21 @@
       el.textContent = counts[el.dataset.count] !== undefined ? counts[el.dataset.count] : "0";
     });
 
-    renderColumn("now", summary.now, "No active NEXT tasks. Promote one from Inbox or Waitlist.");
+    renderColumn("now", summary.now.filter(matchesFilter), "No active NEXT tasks. Promote one from Inbox or Waitlist.");
     renderColumn("inbox", summary.inbox, "Inbox is empty — add a task above.");
-    renderColumn("todo", summary.todo, "No todo actions. Refile inbox items into a project.");
-    renderColumn("waitlist", summary.waitlist, "Nothing parked or blocked.");
+    renderColumn("todo", summary.todo.filter(matchesFilter), "No todo actions. Refile inbox items into a project.");
+    renderColumn("waitlist", summary.waitlist.filter(matchesFilter), "Nothing parked or blocked.");
 
     var DONE_LIMIT = 30;
-    var doneItems = state.showAllDone ? summary.done : summary.done.slice(0, DONE_LIMIT);
+    var doneAll = summary.done.filter(matchesFilter);
+    var doneItems = state.showAllDone ? doneAll : doneAll.slice(0, DONE_LIMIT);
     renderColumn("done", doneItems, "Drag completed tasks here.");
     var toggleBtn = $("toggleDoneBtn");
-    if (summary.done.length > DONE_LIMIT) {
+    if (doneAll.length > DONE_LIMIT) {
       toggleBtn.classList.remove("hide");
       toggleBtn.textContent = state.showAllDone
         ? "Show fewer"
-        : "Show all " + summary.done.length + " completed";
+        : "Show all " + doneAll.length + " completed";
     } else {
       toggleBtn.classList.add("hide");
     }
@@ -671,7 +732,7 @@
     // View tabs: TODO (NEXT | TODO | WAITING) | Inbox | DONE
     $("board").classList.toggle("hide", state.view !== "board");
     $("inboxView").classList.toggle("hide", state.view !== "inbox");
-    $("doneView").classList.toggle("hide", state.view !== "done");
+    renderFilterBar();
     $("boardView").classList.toggle("view-single", state.view !== "board");
     document.querySelectorAll("#viewTabs .vtab").forEach(function (btn) {
       btn.classList.toggle("active", btn.dataset.view === state.view);
