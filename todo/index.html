@@ -8,7 +8,7 @@
 <title>TODO · Young &amp; Nanami's planner</title>
 <link rel="stylesheet" href="../styles.css?v=4">
 <script src="../theme.js?v=1"></script>
-<link rel="stylesheet" href="todo.css?v=3">
+<link rel="stylesheet" href="todo.css?v=4">
 </head>
 <body>
 <a class="skip" href="#main">Skip to TODO board</a>
@@ -98,15 +98,20 @@
       </label>
     </div>
 
+    <!-- View tabs: active board vs completed -->
+    <nav id="viewTabs" class="view-tabs" aria-label="Board or completed">
+      <button type="button" data-view="board" class="vtab active">Board</button>
+      <button type="button" data-view="done" class="vtab">Done <span class="mcount" data-count="done">0</span></button>
+    </nav>
+
     <!-- Mobile section jump tabs -->
     <nav id="mobileTabs" class="mobile-tabs" aria-label="Jump to column">
       <button type="button" data-col="now" class="mtab active">Now <span class="mcount" data-count="now">0/3</span></button>
       <button type="button" data-col="inbox" class="mtab">Inbox <span class="mcount" data-count="inbox">0</span></button>
       <button type="button" data-col="waitlist" class="mtab">Waitlist <span class="mcount" data-count="waitlist">0</span></button>
-      <button type="button" data-col="done" class="mtab">Done <span class="mcount" data-count="done">0</span></button>
     </nav>
 
-    <!-- 4-column board -->
+    <!-- 3-column board (Waitlist rightmost) -->
     <section id="board" class="board" aria-label="TODO columns">
       <div class="col col-now" data-col="now">
         <div class="col-hdr">
@@ -131,7 +136,10 @@
         </div>
         <div class="col-list" id="list-waitlist" data-drop-col="waitlist"></div>
       </div>
+    </section>
 
+    <!-- Completed tab (DONE / CANCELLED) -->
+    <section id="doneView" class="done-view hide" aria-label="Completed tasks">
       <div class="col col-done" data-col="done">
         <div class="col-hdr">
           <h2>Done <span class="kw-pill kw-done">DONE</span></h2>
@@ -253,6 +261,6 @@
 
 <script src="org.js?v=1"></script>
 <script src="sync.js?v=1"></script>
-<script src="todo.js?v=2"></script>
+<script src="todo.js?v=3"></script>
 </body>
 </html>

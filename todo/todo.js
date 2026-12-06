@@ -62,6 +62,7 @@
     showAllDone: false,
     compact: localStorage.getItem("planner_todo_compact_v1") === "1",
     mobileCol: "now",
+    view: localStorage.getItem("planner_todo_view_v1") === "done" ? "done" : "board",
     dragItemId: null,
     pendingWait: null,
     pendingSwap: null,
@@ -614,7 +615,7 @@
     renderColumn("inbox", summary.inbox, "Inbox is empty — add a task above.");
     renderColumn("waitlist", summary.waitlist, "Nothing parked or blocked.");
 
-    var DONE_LIMIT = 8;
+    var DONE_LIMIT = 30;
     var doneItems = state.showAllDone ? summary.done : summary.done.slice(0, DONE_LIMIT);
     renderColumn("done", doneItems, "Drag completed tasks here.");
     var toggleBtn = $("toggleDoneBtn");
@@ -626,6 +627,15 @@
     } else {
       toggleBtn.classList.add("hide");
     }
+
+    // Board vs Done tab
+    var onDone = state.view === "done";
+    $("board").classList.toggle("hide", onDone);
+    $("doneView").classList.toggle("hide", !onDone);
+    $("boardView").classList.toggle("view-done", onDone);
+    document.querySelectorAll("#viewTabs .vtab").forEach(function (btn) {
+      btn.classList.toggle("active", btn.dataset.view === state.view);
+    });
 
     // Apply mobile active column
     var boardEl = $("board");
@@ -916,6 +926,15 @@
     $("toggleDoneBtn").addEventListener("click", function () {
       state.showAllDone = !state.showAllDone;
       render();
+    });
+
+    // Board / Done tabs
+    document.querySelectorAll("#viewTabs .vtab").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        state.view = btn.dataset.view;
+        localStorage.setItem("planner_todo_view_v1", state.view);
+        render();
+      });
     });
 
     // Mobile section tabs
