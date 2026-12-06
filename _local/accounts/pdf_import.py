@@ -24,11 +24,18 @@ from transactions import install_transactions
 
 MATCH_DAYS = 4
 LIVE = [Path.home() / ".local/share/planner-accounts/accounts.sqlite3"]
-# (statement folder, parser kind) -> dashboard account suffix. Ally PDFs hold two accounts.
-SOURCES = [("bofa/adv-plus-9006", "bofa", {"": "9006"}),
-           ("bofa/cash-rewards-2091", "card", {"": "2091"}),
-           ("amex/platinum-1007", "amex", {"": "1007"}),
-           ("ally/grouped-1595-1584", "ally", {"Spending": "1595", "Savings": "1584"})]
+KINDS = {"bofa": pdf_bofa, "card": pdf_bofa_card, "amex": pdf_amex}
+
+
+def read_sources(root):
+    """Private mapping, kept next to the statements (never in the repo): <root>/sources.json is
+    [{"folder": "<bank>/<account>", "kind": "bofa|card|amex|ally", "accounts": {"": "<last4>"}}], where `accounts`
+    maps the statement's account name ("Spending"/"Savings" for the combined Ally PDF, "" otherwise) to the
+    last four digits in the dashboard account's nickname."""
+    path = root / "sources.json"
+    if not path.exists():
+        raise SystemExit(f"missing {path}: describe your statement folders there (see read_sources)")
+    return [(s["folder"], s["kind"], s["accounts"]) for s in json.loads(path.read_text())]
 
 
 def _text(path):
@@ -38,14 +45,14 @@ def _text(path):
 def load(root, since):
     """-> ({last4: [Tx]}, [problem strings]). Rows before `since` are dropped."""
     rows, problems = {}, []
-    for folder, kind, accounts in SOURCES:
+    for folder, kind, accounts in read_sources(root):
         for pdf in sorted((root / folder).glob("*.pdf")):
             try:
                 text = _text(pdf)
                 if kind == "ally":
                     parsed = [(accounts[a.product.split()[0]], a.rows, a.reconciles) for a in pdf_ally.parse(text)]
                 else:
-                    s = {"bofa": pdf_bofa, "card": pdf_bofa_card, "amex": pdf_amex}[kind].parse(text)
+                    s = KINDS[kind].parse(text)
                     parsed = [(accounts[""], s.rows, s.reconciles)]
             except (ValueError, KeyError) as e:
                 problems.append(f"{folder}/{pdf.name}: {e}")

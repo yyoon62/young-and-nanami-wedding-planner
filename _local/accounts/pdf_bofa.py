@@ -16,7 +16,7 @@ BEGIN = re.compile(r"^Beginning balance on (\w+) (\d{1,2}), (\d{4})\s+(-?)\$?([\
 END = re.compile(r"^Ending balance on (\w+) (\d{1,2}), (\d{4})\s+(-?)\$?([\d,]+\.\d\d)\s*$")
 NOISE = re.compile(r"continued on the next page|^\s*Page \d+ of \d+|^Date\s+Description|"
                    r"^Total |^Subtotal|^Withdrawals and other|^Deposits and other|^Other subtractions|"
-                   r"^ATM and debit|^Checks|^Service fees|^Daily ledger|^Your checking|^YOUNG YOON|"
+                   r"^ATM and debit|^Checks|^Service fees|^Daily ledger|^Your checking|"
                    r"^(IMPORTANT|Please see)", re.I)
 
 

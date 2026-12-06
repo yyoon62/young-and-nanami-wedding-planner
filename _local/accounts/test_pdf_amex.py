@@ -6,7 +6,7 @@ import unittest
 from pdf_amex import parse
 
 TEXT = """\
-  Closing Date 04/17/26                                  Account Ending 5-91007
+  Closing Date 04/17/26                                  Account Ending 5-00000
  Payments and Credits
 03/20/26*  PAYMENT RECEIVED - THANK YOU                                           -$100.00
 Total Payments and Credits                                   $0.00      -$100.00      -$100.00
