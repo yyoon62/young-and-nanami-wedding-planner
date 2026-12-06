@@ -102,9 +102,6 @@ def history_panel(timeline, money, *, has_backdated=False, currency=None, chart=
     """`chart`: None for the plain trend line, or dict(points, info, group, range, section_for, controls) for the stacked chart."""
     intro = (
         '<section class="history" aria-labelledby="history-heading"><h2 id="history-heading">Net worth history</h2>'
-        '<p>Past totals use today’s owners and exclusions. Each account starts at its first saved date; '
-        'its last saved balance, currency and asset/debt side carry forward until its next snapshot. '
-        'Currencies are shown separately, without conversion. Gaps mean no included balance in that currency.</p>'
     )
     if not timeline:
         return intro + '<p>No dated balances in this view yet.</p></section>'
