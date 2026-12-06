@@ -4,8 +4,9 @@ from decimal import Decimal
 import re
 import unittest
 
-from saved_monthly import analyse
+from saved_monthly import analyse, totals_check
 from transactions_ui import render_transactions
+from transactions import period_snapshot
 from tx_fixture import Fixture, TOKEN, VIEWS, cover, put_row, source_of
 from tx_saved_chart import chart, compact, section
 
@@ -95,6 +96,26 @@ class OnThePage(Fixture, unittest.TestCase):
         self.assertIn("$2.5k", html.split("<h2>Saved each month</h2>")[1])        # 1000 - 500 + 2000 = 2500 saved in total
         self.assertIn("$2,500.00", html.split("<h2>Saved each month</h2>")[1])    # and the exact figure for screen readers
         self.assertNotIn("style=", html.split("<h2>Saved each month</h2>")[1].split("</section>")[0])
+
+    def test_each_month_reconciles_with_the_summary_card_exactly(self):
+        """The two figures a reader sees side by side: card Net == chart Saved + other credits, and the spending is the same."""
+        for m, pay, spend in (("2026-08", "3000.00", "-2000.00"), ("2026-09", "3000.00", "-3500.00"), ("2026-10", "3000.00", "-1000.00")):
+            self.put(f"{m}-01", pay, f"EMPLOYER {m}", "Income")
+            self.put(f"{m}-10", spend, f"SHOP {m}", "Shopping")
+        self.put("2026-09-12", "400.00", "SHOP REFUND", "Shopping")          # a refund in a category: lowers spending
+        self.put("2026-09-20", "900.00", "TAX REFUND")                       # an uncategorized one-off: not counted in Saved
+        self.put("2026-10-05", "-250.00", "FLIGHT", "Travel")
+        self.put("2026-10-09", "100.00", "FLIGHT REFUND", "Travel")
+        cover(self.db, "2026-08-01", "2026-11-01")
+        report = analyse(self.db, "Household", "USD", date(2026, 11, 15), months_back=12)
+        for m in report["months"]:
+            card = period_snapshot(self.db, date.fromisoformat(m["month"] + "-01"),
+                                   date(2026, int(m["month"][5:]) + 1, 1), "Household").totals["USD"]
+            self.assertEqual((card.net, card.spending), (m["saved"] + m["one_offs"], m["spending"]), m["month"])
+        sep = next(m for m in report["months"] if m["month"] == "2026-09")
+        self.assertEqual((sep["spending"], sep["one_offs"], sep["saved"]), (D(3100), D(900), D(-100)))
+        credits, snap_credits, spending, snap_spending = totals_check(report)
+        self.assertEqual((credits, spending), (snap_credits, snap_spending))   # the report's own whole-period self-check
 
     def test_a_single_month_of_history_adds_nothing(self):
         self.put("2026-11-01", "3000.00", "EMPLOYER", "Income")

@@ -97,14 +97,15 @@ def chart(months, currency):
 
 def table(months, currency):
     head = ("<tr><th>Month</th><th>Pay</th><th>Spending</th><th>Saved</th><th>Other credits (not counted)</th>"
-            "<th>Moved to investing</th><th>Data</th></tr>")
+            "<th>Net on the summary card</th><th>Moved to investing</th><th>Data</th></tr>")
     rows = "".join(
         f'<tr><th scope="row">{escape(month_name(m["month"]))}</th><td>{fmt(m["pay"], currency)}</td>'
         f'<td>{fmt(m["spending"], currency)}</td><td>{fmt(m["saved"], currency)}</td><td>{fmt(m["one_offs"], currency)}</td>'
+        f'<td>{fmt(m["saved"] + m["one_offs"], currency)}</td>'
         f'<td>{fmt(m["to_investing"], currency)}</td><td>{"complete" if _full(m) else "partial"}</td></tr>'
         for m in months)
-    return (f'<details class="sv-table"><summary>Table view</summary><table><caption>Saved each month ({escape(currency)})'
-            f'</caption>{head}{rows}</table></details>')
+    return (f'<details class="sv-table"><summary>Table view</summary><div class="sv-scroll"><table><caption>Saved each month '
+            f'({escape(currency)}). Net on the summary card = Saved + Other credits.</caption>{head}{rows}</table></div></details>')
 
 
 def section(analysis, currency):
@@ -123,7 +124,7 @@ def section(analysis, currency):
     why = "; ".join(f'{g["name"]} {"has no synced data" if g["since"] is None else "only has data from " + month_name(str(g["since"])[:7])}'
                     for g in gaps[:3]) + (f" and {len(gaps) - 3} more" if len(gaps) > 3 else "")
     note = ("Pay is money filed under Income; refunds in a category lower spending; tax refunds, interest and one-off deposits "
-            "are in the table but not counted. Moves to investing are not spending."
+            "are in the table but not counted, so the Net on the summary card is higher by that amount. Moves to investing are not spending."
             + (f" Lighter columns are partial months: {why}." if partial and why else
                " Lighter columns: a cash or card account in this view has no synced data for that whole month." if partial else ""))
     legend = ('<p class="sv-legend"><span><i class="sv-key sv-up"></i> Saved (pay above spending)</span> '

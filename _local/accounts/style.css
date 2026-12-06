@@ -984,6 +984,7 @@ tr.rate-change td { background: var(--warn-bg); color: var(--warn-text); font-si
 .sv-key.sv-up { background: var(--sv-up); }
 .sv-key.sv-down { background: var(--sv-down); }
 .sv-table { margin-top: .4rem; }
+.sv-scroll { overflow-x: auto; }
 .sv-table summary { width: fit-content; cursor: pointer; color: var(--accent-strong); }
 .sv-table table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: .85rem; }
 .sv-table th, .sv-table td { padding: .25rem .4rem; text-align: right; border-bottom: 1px solid var(--border); }
