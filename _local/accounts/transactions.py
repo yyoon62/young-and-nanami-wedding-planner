@@ -20,7 +20,7 @@ from bridge import Bridge, Problem, unique_fields
 from bulk import daily_guard_problem, fingerprint, text
 from tx_classifier import install_classifier
 from tx_owners import OWNERS, apply_owner
-from tx_categories import (clean_merchant, add_category, canonical, install_categories, is_transfer_category,
+from tx_categories import (INCOME, clean_merchant, add_category, canonical, install_categories, is_transfer_category,
                            list_categories, load_cache, load_rules, resolve)
 from tx_transfers import card_issuer_terms
 
@@ -376,6 +376,15 @@ def _card_credit(row):
             and _signal(row, _CARD_PAYMENT))
 
 
+def _is_refund(row):
+    """A credit that carries a spending category you (or a merchant rule / saved stamp) chose offsets that spending:
+    a card refund, a reimbursement. Income, transfers, card-payment credits to confirm and AI-only suggestions never do,
+    so an uncategorized credit stays money in."""
+    return (Decimal(row["amount"]) > 0 and not row["pending"] and not row["effective_transfer"]
+            and row["flow"] != "Review card credit" and row["category_source"] in ("manual", "rule", "stamp")
+            and bool(row["category"]) and row["category"].casefold() != INCOME.casefold())
+
+
 def _transfer_override(row):
     return row["is_transfer"] if row["transfer_manual"] else row["merchant_transfer"]
 
@@ -555,6 +564,7 @@ def period_snapshot(db, start, end, view, *, show_pending=False, household_match
                 bool(override) if override is not None
                 else is_transfer_category(r["category"]) or r["row_id"] in matched)
             r["suggested_transfer"] = r["row_id"] in suggested and not r["effective_transfer"]
+            r["refund"] = _is_refund(r)
             result.rows.append(r)
             if r["pending"]:
                 continue
@@ -564,7 +574,11 @@ def period_snapshot(db, start, end, view, *, show_pending=False, household_match
                 totals.review_count += 1
             elif not r["effective_transfer"]:
                 amount = Decimal(r["amount"])
-                if amount > 0:
+                if r["refund"]:
+                    # Offsets spending instead of counting as money in. Net is the same either way.
+                    totals.spending -= amount
+                    totals.category_spending[r["category"]] = totals.category_spending.get(r["category"], Decimal(0)) - amount
+                elif amount > 0:
                     totals.credits += amount
                 elif amount < 0:
                     spending = amount.copy_abs()
@@ -574,6 +588,9 @@ def period_snapshot(db, start, end, view, *, show_pending=False, household_match
                     if r["category_source"] == "suggested":
                         totals.category_suggested.setdefault(category, set()).add(r["clean_key"])
                 totals.net += amount
+    for totals in result.totals.values():
+        # A refund larger than that category's spending in this period must not draw a negative bar.
+        totals.category_spending = {k: v for k, v in totals.category_spending.items() if v > 0}
     return result
 
 
