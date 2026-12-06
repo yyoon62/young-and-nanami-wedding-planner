@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlencode
 
 import net_marks
 from history import history_panel
-from history_chart import GROUPS, RANGES
+from history_chart import DEFAULT_RANGE, GROUPS, RANGES
 import projections_ui
 import scenarios_ui
 from projections import available_currencies, eligible_accounts
@@ -24,7 +24,7 @@ KEEP = object()
 class Scope(str):
     """view + chart + currency. `str(scope)` is the view, so `scope == "Young"` and `f"{scope}"` behave as before."""
 
-    def __new__(cls, view="Household", chart="history", currency=None, accounts=frozenset(), span="all", group="category"):
+    def __new__(cls, view="Household", chart="history", currency=None, accounts=frozenset(), span=DEFAULT_RANGE, group="category"):
         scope = super().__new__(cls, view)
         scope.chart, scope.currency, scope.accounts = chart, currency, frozenset(accounts)
         scope.span, scope.group = span, group       # History chart: time range and grouping
@@ -64,7 +64,7 @@ class Scope(str):
         if self.accounts:
             query["acct"] = _ids(self.accounts)
         if self.chart == "history":
-            if self.span != "all":
+            if self.span != DEFAULT_RANGE:
                 query["range"] = self.span
             if self.group != "category":
                 query["group"] = self.group
@@ -99,7 +99,7 @@ def parse(query, people):
     accounts = _parse_ids(acct[0]) if len(acct) == 1 else None
     if accounts is None:
         raise ValueError("Unknown account filter.")
-    span, group = values.get("range", ["all"]), values.get("group", ["category"])
+    span, group = values.get("range", [DEFAULT_RANGE]), values.get("group", ["category"])
     if len(span) != 1 or span[0] not in dict(RANGES):
         raise ValueError("Unknown time range.")
     if len(group) != 1 or group[0] not in dict(GROUPS):
@@ -114,10 +114,10 @@ def from_form(data, people, db_path=None):
     view = data.get("view", "Household")
     chart, currency = data.get("nw_chart", "history"), data.get("nw_currency", "")
     accounts = _parse_ids(data.get("nw_acct", "")) or frozenset()
-    span, group = data.get("nw_range", "all"), data.get("nw_group", "category")
+    span, group = data.get("nw_range", DEFAULT_RANGE), data.get("nw_group", "category")
     scope = Scope(view if view in ("Household", *people) else "Household", chart if chart in CHARTS else "history",
                   currency if re.fullmatch("[A-Z]{3}", currency) else None, accounts,
-                  span if span in dict(RANGES) else "all", group if group in dict(GROUPS) else "category")
+                  span if span in dict(RANGES) else DEFAULT_RANGE, group if group in dict(GROUPS) else "category")
     scope.db = db_path
     return scope
 
@@ -132,7 +132,7 @@ def hidden(view):
             out += f'<input type="hidden" name="nw_currency" value="{escape(view.currency)}">'
         if view.accounts:
             out += f'<input type="hidden" name="nw_acct" value="{_ids(view.accounts)}">'
-        if view.chart == "history" and view.span != "all":
+        if view.chart == "history" and view.span != DEFAULT_RANGE:
             out += f'<input type="hidden" name="nw_range" value="{escape(view.span)}">'
         if view.chart == "history" and view.group != "category":
             out += f'<input type="hidden" name="nw_group" value="{escape(view.group)}">'

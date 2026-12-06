@@ -18,7 +18,8 @@ import math
 from stack_chart import LEGEND_HINT, MIN_LABEL_PX, PLOT_PX, _nice_step, compact
 from tx_money import SYMBOLS, fmt_whole
 
-RANGES = (("3m", "3M"), ("6m", "6M"), ("ytd", "YTD"), ("1y", "1Y"), ("3y", "3Y"), ("5y", "5Y"), ("all", "All"))
+DEFAULT_RANGE = "30d"
+RANGES = (("30d", "30D"), ("3m", "3M"), ("6m", "6M"), ("ytd", "YTD"), ("1y", "1Y"), ("3y", "3Y"), ("5y", "5Y"), ("all", "All"))
 GROUPS = (("category", "By type"), ("account", "By account"))
 CATEGORIES = (("cash", "Cash & savings"), ("investments", "Investments"), ("retirement", "Retirement"),
               ("other", "Other assets"))
@@ -38,8 +39,8 @@ def _pretty(d):
 def _start_for(range_key, last, first):
     if range_key == "ytd":
         start = date(last.year, 1, 1)
-    elif range_key in ("3m", "6m", "1y", "3y", "5y"):
-        start = last - timedelta(days={"3m": 91, "6m": 182, "1y": 365, "3y": 1096, "5y": 1826}[range_key])
+    elif range_key in ("30d", "3m", "6m", "1y", "3y", "5y"):
+        start = last - timedelta(days={"30d": 30, "3m": 91, "6m": 182, "1y": 365, "3y": 1096, "5y": 1826}[range_key])
     else:
         start = first
     return max(start, first)
