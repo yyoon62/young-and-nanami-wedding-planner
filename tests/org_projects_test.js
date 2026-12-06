@@ -107,4 +107,26 @@ var found = OrgTodo.findItemByFingerprint(fresh, fp);
 assert.strictEqual(OrgTodo.findItemLocation(fresh, found).item.title, "Tour venues");
 console.log("PASS fingerprint replay finds project items");
 
-console.log("All 8 org_projects tests passed.");
+// 9. TODO state: tagged item goes back to its project; untagged goes to Inbox; project TODO is a no-op
+st = load();
+var sum9 = OrgTodo.getBoardSummary(st);
+assert.strictEqual(sum9.todo.length, 3);
+var tid = sum9.projects[1].items[0].id;
+OrgTodo.moveItem(st, tid, "now");
+var nid = OrgTodo.getBoardSummary(st).now.filter(function (i) { return i.title === "Book hotel"; })[0].id;
+res = OrgTodo.moveItem(st, nid, "todo");
+assert.ok(res.ok);
+assert.deepStrictEqual(res.changedFiles.sort(), ["agenda", "projects"]);
+assert.ok(OrgTodo.serializeOrgFile(st.projectsDoc).indexOf("** TODO Book hotel\n") !== -1);
+assert.strictEqual(OrgTodo.getBoardSummary(st).todo.length, 3);
+assert.strictEqual(OrgTodo.moveItem(st, OrgTodo.getBoardSummary(st).todo[0].id, "todo").error, "NOOP");
+var plain = OrgTodo.getBoardSummary(st).now[0];
+if (plain) {
+  plain.tags = "";
+  res = OrgTodo.moveItem(st, plain.id, "todo");
+  assert.ok(res.ok);
+  assert.deepStrictEqual(res.changedFiles.sort(), ["agenda", "inbox"]);
+}
+console.log("PASS TODO state returns to project (by tag) or Inbox");
+
+console.log("All 9 org_projects tests passed.");

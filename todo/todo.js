@@ -77,7 +77,7 @@
     mobileCol: "now",
     view: (function () {
       var v = localStorage.getItem("planner_todo_view_v1");
-      return ["inbox", "board", "projects", "done"].indexOf(v) !== -1 ? v : "board";
+      return ["inbox", "board", "done"].indexOf(v) !== -1 ? v : "board";
     })(),
     projectsDoc: null,
     projectsSha: null,
@@ -403,6 +403,16 @@
       dPill.textContent = state.compact ? item.closed.slice(5) : "✓ " + item.closed;
       meta.appendChild(dPill);
     }
+    if (colKey === "todo") {
+      var pLoc = Org.findItemLocation(state, item.id);
+      if (pLoc && pLoc.section.tags) {
+        var pPill = document.createElement("span");
+        pPill.className = "pill proj";
+        pPill.textContent = pLoc.section.tags.trim();
+        pPill.title = pLoc.section.name;
+        meta.appendChild(pPill);
+      }
+    }
     if (item.tags && !state.compact) {
       var tPill = document.createElement("span");
       tPill.className = "pill";
@@ -424,49 +434,30 @@
     var actions = document.createElement("div");
     actions.className = "card-actions";
 
-    if (colKey !== "done") {
-      var doneBtn = document.createElement("button");
-      doneBtn.type = "button";
-      doneBtn.className = "cbtn done-btn";
-      doneBtn.textContent = state.compact ? "✓" : "✓ Done"; doneBtn.title = "Done";
-      doneBtn.addEventListener("click", function () { handleMoveRequest(item.id, "done"); });
-      actions.appendChild(doneBtn);
+    function addBtn(cls, full, short, tip, fn) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "cbtn " + cls;
+      btn.textContent = state.compact ? short : full;
+      btn.title = tip;
+      btn.addEventListener("click", fn);
+      actions.appendChild(btn);
     }
 
     if (colKey !== "now") {
-      var nextBtn = document.createElement("button");
-      nextBtn.type = "button";
-      nextBtn.className = "cbtn next-btn";
-      nextBtn.textContent = state.compact ? "→" : "→ Now"; nextBtn.title = "Move to Now";
-      nextBtn.addEventListener("click", function () { handleMoveRequest(item.id, "now"); });
-      actions.appendChild(nextBtn);
+      addBtn("next-btn", "→ NEXT", "→", "Set NEXT", function () { handleMoveRequest(item.id, "now"); });
     }
-
     if (colKey !== "waitlist" && colKey !== "done") {
-      var waitBtn = document.createElement("button");
-      waitBtn.type = "button";
-      waitBtn.className = "cbtn wait-btn";
-      waitBtn.textContent = state.compact ? "⏸" : "⏸ Wait"; waitBtn.title = "Move to Waitlist";
-      waitBtn.addEventListener("click", function () { handleMoveRequest(item.id, "waitlist"); });
-      actions.appendChild(waitBtn);
+      addBtn("wait-btn", "⏸ WAITING", "⏸", "Set WAITING", function () { handleMoveRequest(item.id, "waitlist"); });
     }
-
-    if (colKey === "inbox" && state.projectsDoc && state.projectsDoc.sections.length > 0) {
-      var projBtn = document.createElement("button");
-      projBtn.type = "button";
-      projBtn.className = "cbtn";
-      projBtn.textContent = state.compact ? "▤" : "→ Project"; projBtn.title = "Move into a project";
-      projBtn.addEventListener("click", function () { openProjectPicker(item.id); });
-      actions.appendChild(projBtn);
+    if (colKey === "now" || colKey === "waitlist" || colKey === "done") {
+      addBtn("", "↩ TODO", "↩", "Back to TODO (its project, or Inbox if untagged)", function () { handleMoveRequest(item.id, "todo"); });
     }
-
-    if (colKey === "done") {
-      var reopenBtn = document.createElement("button");
-      reopenBtn.type = "button";
-      reopenBtn.className = "cbtn";
-      reopenBtn.textContent = state.compact ? "↩" : "↩ Inbox"; reopenBtn.title = "Back to Inbox";
-      reopenBtn.addEventListener("click", function () { handleMoveRequest(item.id, "inbox"); });
-      actions.appendChild(reopenBtn);
+    if (colKey !== "done") {
+      addBtn("done-btn", "✓ DONE", "✓", "Set DONE", function () { handleMoveRequest(item.id, "done"); });
+    }
+    if ((colKey === "inbox" || colKey === "todo") && state.projectsDoc && state.projectsDoc.sections.length > 0) {
+      addBtn("", "Refile", "▤", "Refile to a project", function () { openProjectPicker(item.id); });
     }
 
     var editBtn = document.createElement("button");
@@ -640,9 +631,8 @@
     if (!state.agendaDoc || !state.inboxDoc) return;
     var summary = Org.getBoardSummary(state);
 
-    var stuckCount = summary.projects.filter(function (p) { return p.stuck; }).length;
     var counts = {
-      stuck: stuckCount ? "⚠ " + stuckCount : "",
+      todo: String(summary.todo.length),
       now: summary.now.length + " / " + Org.MAX_NEXT,
       inbox: String(summary.inbox.length),
       waitlist: String(summary.waitlist.length),
@@ -651,6 +641,7 @@
 
     $("count-now").textContent = counts.now;
     $("count-now").classList.toggle("full", summary.now.length >= Org.MAX_NEXT);
+    $("count-todo").textContent = counts.todo;
     $("count-inbox").textContent = counts.inbox;
     $("count-waitlist").textContent = counts.waitlist;
     $("count-done").textContent = counts.done;
@@ -661,7 +652,7 @@
 
     renderColumn("now", summary.now, "No active NEXT tasks. Promote one from Inbox or Waitlist.");
     renderColumn("inbox", summary.inbox, "Inbox is empty — add a task above.");
-    renderProjects(summary.projects);
+    renderColumn("todo", summary.todo, "No TODO actions. Refile inbox items into a project.");
     renderColumn("waitlist", summary.waitlist, "Nothing parked or blocked.");
 
     var DONE_LIMIT = 30;
@@ -677,10 +668,9 @@
       toggleBtn.classList.add("hide");
     }
 
-    // View tabs: Inbox | Now (board) | Projects | Done
+    // View tabs: TODO (NEXT | TODO | WAITING) | Inbox | DONE
     $("board").classList.toggle("hide", state.view !== "board");
     $("inboxView").classList.toggle("hide", state.view !== "inbox");
-    $("projectsView").classList.toggle("hide", state.view !== "projects");
     $("doneView").classList.toggle("hide", state.view !== "done");
     $("boardView").classList.toggle("view-single", state.view !== "board");
     document.querySelectorAll("#viewTabs .vtab").forEach(function (btn) {
@@ -698,74 +688,6 @@
     });
   }
 
-  function renderProjects(projects) {
-    var wrap = $("projectsList");
-    wrap.textContent = "";
-    if (!state.projectsDoc) {
-      var none = document.createElement("div");
-      none.className = "empty-col";
-      none.textContent = "No projects.org in the repo yet.";
-      wrap.appendChild(none);
-      return;
-    }
-    if (projects.length === 0) {
-      var empty = document.createElement("div");
-      empty.className = "empty-col";
-      empty.textContent = "No projects yet. Add a top-level heading to projects.org.";
-      wrap.appendChild(empty);
-      return;
-    }
-    projects.forEach(function (p) {
-      var box = document.createElement("div");
-      box.className = "col project" + (p.stuck ? " is-stuck" : "");
-
-      var hdr = document.createElement("div");
-      hdr.className = "col-hdr";
-      var h = document.createElement("h2");
-      h.textContent = p.name + " ";
-      if (p.tags) {
-        var tag = document.createElement("span");
-        tag.className = "kw-pill kw-todo";
-        tag.textContent = p.tags.replace(/^:|:$/g, "").replace(/:/g, " ");
-        h.appendChild(tag);
-      }
-      hdr.appendChild(h);
-      var cnt = document.createElement("span");
-      cnt.className = "col-count";
-      cnt.textContent = p.items.length + " open";
-      hdr.appendChild(cnt);
-      box.appendChild(hdr);
-
-      var next = document.createElement("div");
-      next.className = "project-next" + (p.stuck ? " stuck" : "");
-      if (p.stuck) {
-        next.textContent = "⚠ Stuck: no NEXT action. Tap → Now on a task below.";
-      } else {
-        next.textContent = "▶ NEXT: " + p.nextItems.map(function (it) { return it.title; }).join(" · ");
-      }
-      box.appendChild(next);
-      if (p.waitingItems.length) {
-        var w = document.createElement("div");
-        w.className = "project-next waiting";
-        w.textContent = "⏸ Waiting: " + p.waitingItems.map(function (it) { return it.title; }).join(" · ");
-        box.appendChild(w);
-      }
-
-      var list = document.createElement("div");
-      list.className = "col-list";
-      var todo = p.items.filter(function (it) { return it.keyword !== "NEXT"; });
-      if (todo.length === 0) {
-        var e = document.createElement("div");
-        e.className = "empty-col";
-        e.textContent = "No other tasks.";
-        list.appendChild(e);
-      }
-      todo.forEach(function (item) { list.appendChild(buildCard(item, "project")); });
-      box.appendChild(list);
-      wrap.appendChild(box);
-    });
-  }
-
   function openProjectPicker(itemId) {
     var loc = Org.findItemLocation(state, itemId);
     if (!loc || !state.projectsDoc) return;
@@ -774,6 +696,7 @@
     var list = $("projectChoices");
     list.textContent = "";
     state.projectsDoc.sections.forEach(function (sec) {
+      if (sec === loc.section) return;
       var row = document.createElement("div");
       row.className = "swap-item";
       var label = document.createElement("span");
@@ -783,10 +706,10 @@
       var btn = document.createElement("button");
       btn.type = "button";
       btn.className = "pbtn";
-      btn.textContent = "Move here";
+      btn.textContent = "Refile here";
       btn.addEventListener("click", function () {
         closeModal("projectModal");
-        commitMove(state.pendingProjectFp, "project", { projectName: sec.name }, "Moved to " + sec.name);
+        commitMove(state.pendingProjectFp, "project", { projectName: sec.name }, "Refiled to " + sec.name);
       });
       row.appendChild(btn);
       list.appendChild(row);
@@ -814,6 +737,12 @@
     moveOpts = moveOpts || {};
     var loc = Org.findItemLocation(state, itemId);
     if (!loc) return;
+    if (targetCol === "todo") {
+      // Already a project TODO: nothing to do. Untagged inbox item: pick a project.
+      if (loc.file === "projects" && loc.item.keyword === "TODO") return;
+      if (loc.file === "inbox") { openProjectPicker(itemId); return; }
+      moveOpts = {};
+    }
     if (loc.section.kind === targetCol && !(targetCol === "done" && loc.item.keyword !== "DONE")) {
       // Same list: a drop at a position is a reorder
       if (typeof moveOpts.insertIndex === "number") {
@@ -850,9 +779,10 @@
 
   function commitMove(fp, targetCol, opts, label) {
     var labels = {
-      now: "Moved to Now",
+      now: "Set NEXT",
       inbox: "Moved to Inbox",
-      waitlist: "Moved to Waitlist",
+      waitlist: "Set WAITING",
+      todo: "Back to TODO",
       done: "Marked DONE",
       cancelled: "Marked CANCELLED"
     };
