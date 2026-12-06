@@ -278,6 +278,16 @@ class HostedFlow(unittest.TestCase):
         self.assertEqual(response[1]["Cache-Control"], "no-store")
         return response[2]
 
+    def test_sign_in_page_is_centered_with_its_own_stylesheet(self):
+        response = request(self.server, "/")
+        html = self.assert_private(response, 200)
+        self.assertIn(b'class="signin"', html)
+        self.assertIn(b'/auth/sign-in.css', html)
+        self.assertIn("style-src 'self' https://accounts.google.com/gsi/style", response[1]["Content-Security-Policy"])
+        css = request(self.server, "/auth/sign-in.css")
+        self.assertEqual(css[0], 200)
+        self.assertIn(b"#google-button", css[2])
+
     def test_clean_root_only_and_no_cache_before_any_dispatch(self):
         member = {}
         self.assert_private(login(self.server, self.rsa, member), 204)

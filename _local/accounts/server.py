@@ -533,7 +533,7 @@ class Handler(BaseHTTPRequestHandler):
         policy = "default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; "
         if signin:
             gis = "https://accounts.google.com/gsi/"
-            policy = f"default-src 'none'; style-src {gis}style; frame-ancestors 'none'; base-uri 'none'; "
+            policy = f"default-src 'none'; style-src 'self' {gis}style; frame-ancestors 'none'; base-uri 'none'; "
             extra = (f"script-src 'self' {gis}client; "
                      f"connect-src 'self' {gis}; frame-src {gis}; form-action 'none'")
             self.send_header("Cross-Origin-Opener-Policy", "same-origin-allow-popups")
@@ -619,11 +619,14 @@ class Handler(BaseHTTPRequestHandler):
 <meta name="robots" content="noindex,nofollow">
 <title>Private dashboard · Sign in</title>
 <script defer src="https://accounts.google.com/gsi/client"></script>
+<link rel="stylesheet" href="/auth/sign-in.css">
 <script defer src="/auth/sign-in.js"></script>
+<main class="signin">
 <h1>Sign in to the private dashboard</h1>
 <div id="google-button" data-client="{escape(self.server.auth.config.client)}"></div>
 <p id="status" role="status">Loading sign-in…</p>
-<noscript>JavaScript is required for Google sign-in.</noscript></html>""", signin=True)
+<noscript>JavaScript is required for Google sign-in.</noscript>
+</main></html>""", signin=True)
 
     def tx_enabled(self):
         """Transactions are available locally, and on a hosted server only when it was started with --transactions."""
@@ -765,6 +768,8 @@ class Handler(BaseHTTPRequestHandler):
             raw_target = self.requestline.split()[1]
             if raw_target == "/auth/sign-in.js":
                 return self.send(200, (ROOT / "sign-in.js").read_text(), "application/javascript")
+            if raw_target == "/auth/sign-in.css":
+                return self.send(200, (ROOT / "sign-in.css").read_text(), "text/css")
             self.session_row = self.hosted_session()
             if not self.session_row:
                 return self.sign_in() if raw_target == "/" else self.reject(Rejected())
