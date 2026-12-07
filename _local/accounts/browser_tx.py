@@ -126,9 +126,11 @@ class BrowserTx(unittest.TestCase):
             page.wait_for_timeout(600)
             chip(first).click()
             expect(usd.locator("a.tx-leg.is-active")).to_have_count(2)
-            chip(first).click(modifiers=["Alt"])                                 # Option-click: only this one
-            expect(usd.locator("a.tx-leg.is-active")).to_have_count(1)
-            expect(usd.locator("a.tx-leg.is-active")).to_contain_text(first)
+            chip(first).click(modifiers=["Alt"])                                 # Option-click: every category but this one
+            expect(usd.locator("a.tx-leg.is-active")).to_have_count(len(names) - 1)
+            expect(usd.locator("a.tx-leg.is-active", has_text=first)).to_have_count(0)
+            for i in range(page.locator("tr.acct-row").count()):
+                self.assertNotIn(first, page.locator("tr.acct-row").nth(i).inner_text())     # none of the hidden category's rows
             chip(first).click(modifiers=["Alt"])                                 # Option-click it again: all
             expect(usd.locator("a.tx-leg.is-active")).to_have_count(0)
             chip(second).click()

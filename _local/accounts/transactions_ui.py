@@ -426,13 +426,17 @@ def _bars(cmp, f, totals):
     chosen = _cats(f) if f["currency"] == c else []
     folded = {n.casefold() for n in chosen}
     chips = []
+    every = [n for n, _ in ordered(cmp.current)]
     for name, amount in ordered(cmp.current):
         active = name.casefold() in folded
         toggled = [n for n in chosen if n.casefold() != name.casefold()] if active else chosen + [name]
-        alone = len(chosen) == 1 and active        # Option-click / double-click: only this one, again = all
+        alone = len(chosen) == 1 and active        # double-click: only this one, again = all
+        others = [n for n in every if n.casefold() != name.casefold()]
+        all_but = bool(others) and folded == {n.casefold() for n in others}   # Option-click: every category but this one, again = all
         chips.append(legend_chip(name, amount, total, c, _cat_location(f, toggled, c), active,
                                  tooltip(name, amount, total, c, cmp.prev, None, prev_label, ""),
-                                 solo=_cat_location(f, [] if alone else [name], c)))
+                                 solo=_cat_location(f, [] if alone else [name], c),
+                                 rest=_cat_location(f, [] if all_but else others, c)))
     if chosen:
         chips.append(f'<a class="tx-leg clear" href="{escape(_location(dict(f, cat="", currency="")))}" '
                      f'title="Show every category again">✕ Clear</a>')

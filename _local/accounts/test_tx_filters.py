@@ -196,6 +196,30 @@ class CategoryMultiSelect(Fixture, unittest.TestCase):
         self.assertEqual(chips["Groceries"][0]["cat"], "Transport")                       # deselect one
         self.assertEqual(chips["Dining"][0]["cat"].splitlines(), ["Groceries", "Transport", "Dining"])
 
+    def excepts(self, html):
+        return {name: query(h.replace("&amp;", "&")) for name, h in
+                ((n, v) for v, n in re.findall(r'data-except="([^"]+)"[^>]*>.*?</i>\S+ ([^<]+?) <span', html))}
+
+    def test_option_click_link_is_every_category_but_that_one_and_again_clears(self):
+        ex = self.excepts(self.html("month=2026-11"))
+        self.assertEqual(sorted(ex), ["Dining", "Groceries", "Transport"])
+        self.assertEqual(sorted(ex["Groceries"]["cat"].splitlines()), ["Dining", "Transport"])      # all but Groceries
+        self.assertEqual(ex["Groceries"]["currency"], "USD")
+        # Already showing exactly the other categories: the same chip's link clears the filter.
+        again = self.excepts(self.html("month=2026-11&currency=USD&cat=Dining%0ATransport"))
+        self.assertEqual(again["Groceries"]["cat"], "")
+        self.assertEqual(sorted(again["Dining"]["cat"].splitlines()), ["Groceries", "Transport"])   # a different chip: switch to its complement
+        # The page really lists everything except that category.
+        html = self.html("month=2026-11&currency=USD&cat=Dining%0ATransport")
+        self.assertIn("Cafe Place", html)
+        self.assertIn("Gas Station", html)
+        self.assertNotIn("Corner Shop", html)
+
+    def test_the_tooltip_names_all_three_gestures(self):
+        html = self.html("month=2026-11")
+        self.assertIn("Click to add or remove · Double-click for only this one · Option-click for all but this one", html)
+        self.assertNotIn("Option-click or double-click", html)
+
     def test_solo_link_is_only_that_category_and_again_clears(self):
         chips = self.chips(self.html("month=2026-11&currency=USD&cat=Groceries%0ATransport"))
         self.assertEqual(chips["Transport"][1]["cat"], "Transport")

@@ -76,13 +76,15 @@ def stacked_bar(current, currency):
             f'aria-label="Spending by category, {escape(currency)}">{"".join(rects)}</svg>')
 
 
-def legend_chip(name, amount, total, currency, href, active, tip, solo=None):
-    """A filter chip. With `solo` (Transactions): the href toggles this category in the selection, and
-    dashboard.js sends an Option-click or a double-click to `solo` (only this one; again = all)."""
+def legend_chip(name, amount, total, currency, href, active, tip, solo=None, rest=None):
+    """A filter chip. With `solo` (Transactions): the href toggles this category in the selection, and dashboard.js sends
+    a double-click to `solo` (only this one; again = all) and an Option-click to `rest` (every category but this one;
+    again = all). The links are computed here so the script never has to know how the filter is spelled."""
     extra = f' data-solo="{escape(solo)}"' if solo is not None else ""
+    only = f' data-except="{escape(rest)}"' if rest is not None else ""
     if solo is not None:
-        tip += " · Click to add or remove · Option-click or double-click for only this one"
+        tip += " · Click to add or remove · Double-click for only this one · Option-click for all but this one"
     return (f'<a class="tx-leg {color_class(name)}{" is-active" if active else ""}" href="{escape(href)}"'
-            f'{extra}{CURRENT if active else ""} title="{escape(tip)}">'
+            f'{extra}{CURRENT if active else ""} title="{escape(tip)}"{only}>'
             f'<i class="dot" aria-hidden="true"></i>{emoji_of(name)} {escape(name)} '
             f'<span class="amt">{fmt_whole(amount, currency)}</span> · {share_text(amount, total)}</a>')

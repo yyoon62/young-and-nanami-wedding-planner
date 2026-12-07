@@ -424,10 +424,10 @@
   form.addEventListener("submit", e => { if (root.classList.contains("scn-js")) { e.preventDefault(); clearTimeout(timer); refresh(); } });
 })();
 
-// Transactions: category chips are a multi-select (a click adds or removes one, via the link, at once). Option-click, or
-// a double-click/double-tap, shows only that category (again = all), like the Projection legend. The first click of a
-// double-click has already started loading; its second click either lands on this page (detail 2) or, on a fast
-// reload, on the new one: the old chip's "only this one" link is remembered for half a second for that case.
+// Transactions: category chips are a multi-select (a click adds or removes one, via the link, at once). A double-click/
+// double-tap shows only that category (again = all); Option-click shows every category but that one (again = all).
+// The first click of a double-click has already started loading; its second click either lands on this page (detail 2)
+// or, on a fast reload, on the new one: the old chip's "only this one" link is remembered for half a second for that case.
 // Cmd/Ctrl/Shift-click keeps the browser's own behaviour (new tab, etc.).
 (() => {
   const KEY = "txChipClick", DOUBLE_MS = 500;
@@ -439,7 +439,8 @@
     const chip = event.target.closest("a.tx-leg[data-solo]");
     if (!chip || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
     event.preventDefault();
-    if (event.altKey || event.detail >= 2) { location.href = chip.dataset.solo; return; }
+    if (event.altKey && chip.dataset.except) { location.href = chip.dataset.except; return; }
+    if (event.detail >= 2) { location.href = chip.dataset.solo; return; }
     if (last && last.n === name(chip) && Date.now() - last.t < DOUBLE_MS) { location.href = last.solo; return; }
     sessionStorage.setItem(KEY, JSON.stringify({n: name(chip), solo: chip.dataset.solo, t: Date.now()}));
     location.href = chip.href;
