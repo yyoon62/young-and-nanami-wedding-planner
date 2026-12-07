@@ -1005,3 +1005,8 @@ tr.rate-change td { background: var(--warn-bg); color: var(--warn-text); font-si
 .sv-tipt, .sv-tipv { font-weight: 700; }
 .sv-tipl { fill: var(--text-secondary); }
 .sv-tipv { font-variant-numeric: tabular-nums; }
+
+/* Average net per month: a dotted guide on the same axis, ink-coloured, labelled in the reserved right margin. */
+.sv-avg { stroke: var(--text-secondary); stroke-width: 1.5; stroke-dasharray: 2 4; stroke-linecap: round; pointer-events: none; }
+.sv-avgl { font: 700 12px system-ui, sans-serif; fill: var(--text); pointer-events: none; }
+.sv-key.sv-avgkey { background: none; width: 1rem; height: 0; border-top: 2px dotted var(--text-secondary); border-radius: 0; vertical-align: 3px; }

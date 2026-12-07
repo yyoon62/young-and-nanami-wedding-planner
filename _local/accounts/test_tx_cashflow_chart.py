@@ -6,7 +6,7 @@ import unittest
 
 from transactions import period_snapshot
 from transactions_ui import render_transactions
-from tx_cashflow_chart import chart, compact, flows, month_keys, section
+from tx_cashflow_chart import TOP, H, BOTTOM, average_net, chart, compact, flows, month_keys, section
 from transactions_ui import CHART_MAX_MONTHS
 from tx_fixture import Fixture, TOKEN, VIEWS, cover, put_row, source_of
 
@@ -94,6 +94,35 @@ class Pure(unittest.TestCase):
         self.assertNotIn("full months", head)
         two = re.sub(r"<[^>]+>", "", re.search(r'sv-head">(.*?)</p>', section(months[:3], "USD", href=lambda k: "#", so_far="2026-03")).group(1))
         self.assertTrue(two.startswith("Average per month over the last 2 months:"), two)    # fewer than six: says so
+
+    def avg_y(self, svg):
+        return float(re.search(r'class="sv-avg" x1="[\d.]+" x2="[\d.]+" y1="([\d.]+)"', svg).group(1))
+
+    def test_a_dotted_line_marks_the_average_net_on_the_same_axis(self):
+        up = [fake_month(f"2026-0{m}", 1000, 0) for m in range(1, 5)]
+        down = [fake_month(f"2026-0{m}", 0, 1000) for m in range(1, 5)]
+        self.assertEqual(self.avg_y(chart(up, "USD", href=lambda k: "#")), TOP)             # average net = the tallest column's top
+        self.assertEqual(self.avg_y(chart(down, "USD", href=lambda k: "#")), H - BOTTOM)    # average net = the lowest column's end
+        mixed = chart([fake_month("2026-01", 1000, 0), fake_month("2026-02", 0, 1000)], "USD", href=lambda k: "#")
+        base = float(re.search(r'class="sv-zero" x1="[\d.]+" x2="[\d.]+" y1="([\d.]+)"', mixed).group(1))
+        self.assertEqual(self.avg_y(mixed), base)                                           # net +1000 and -1000 average to zero
+        self.assertIn(">$0<", mixed)
+
+    def test_the_line_uses_the_last_six_full_months_and_ignores_the_month_so_far(self):
+        months = [fake_month(f"2026-{m:02d}", 100 * m, 50 * m) for m in range(1, 9)]       # Jan..Aug, Aug in progress
+        self.assertEqual(average_net(months, "2026-08"), D(225))                            # Feb..Jul: 50 * (2+..+7) / 6
+        bigger_now = months[:-1] + [fake_month("2026-08", 99999, 0)]
+        self.assertEqual(average_net(bigger_now, "2026-08"), D(225))                        # the partial month never moves it
+        self.assertEqual(average_net([fake_month("2026-01", 0, 0)[0:1] + (dict(fake_month("2026-01", 0, 0)[1], rows=0),)], None), None)
+
+    def test_the_line_is_labelled_listed_in_the_legend_and_beneath_the_hover_cards(self):
+        months = [fake_month(f"2026-{m:02d}", 1000 + m, 500) for m in range(1, 7)]
+        svg = chart(months, "USD", href=lambda k: "#")
+        self.assertIn(">$504<", svg)                                                    # 503.5, shown rounded; exact below
+        self.assertLess(svg.index('class="sv-avg"'), svg.index("sv-tip sv-t0"))             # a hover card paints over the line
+        self.assertIn("average net per month $503.50", svg)                                 # and it is in the accessible name
+        self.assertIn("Average net per month", section(months, "USD", href=lambda k: "#"))
+        self.assertNotIn("style=", section(months, "USD", href=lambda k: "#"))
 
     def test_all_zero_months_do_not_divide_by_zero(self):
         self.assertIn("<svg", chart([fake_month("2026-10", 0, 0), fake_month("2026-11", 0, 0)], "USD", href=lambda k: "#"))

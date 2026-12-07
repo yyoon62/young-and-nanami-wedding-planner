@@ -17,7 +17,7 @@ from tx_money import SYMBOLS, fmt, fmt_whole
 
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 W, H = 420, 220
-LEFT, RIGHT, TOP, BOTTOM = 6, 6, 26, 42
+LEFT, RIGHT, TOP, BOTTOM = 6, 54, 26, 42     # RIGHT leaves a margin for the average line's label
 MAX_COL = 24                    # thin marks: never wider than 24 units
 RADIUS = 4
 DOT = 3.5
@@ -25,6 +25,16 @@ MIN_MONTHS = 2
 ZERO = Decimal(0)
 TIP_W, TIP_LINE = 150, 17           # the hover card: width in chart units, height of one line
 AVERAGE_MONTHS = 6
+
+
+def recent(months, so_far=None):
+    """The last AVERAGE_MONTHS full months that hold transactions (the current month so far is never averaged)."""
+    return [(k, m) for k, m in months if k != so_far and m["rows"]][-AVERAGE_MONTHS:]
+
+
+def average_net(months, so_far=None):
+    last = recent(months, so_far)
+    return sum((m["net"] for _, m in last), ZERO) / len(last) if last else None
 
 
 def month_name(key):
@@ -163,10 +173,18 @@ def chart(months, currency, *, href, selected=frozenset(), partial=frozenset(), 
                    f'aria-label="{escape(_describe(key, m, currency, key in partial, key == so_far))}">{hit}{body}</a>')
         cards.append(_card(i, cx, key, m, currency, key in partial, key == so_far))
     baseline = f'<line class="sv-zero" x1="{LEFT}" x2="{W - RIGHT}" y1="{y0:.1f}" y2="{y0:.1f}"/>'
+    mean = average_net(months, so_far)
+    if mean is not None:
+        # The typical month on the same axis: a dotted line at the average net, labelled at the right end.
+        ya = y0 - float(mean) * scale
+        guide = (f'<line class="sv-avg" x1="{LEFT}" x2="{W - RIGHT + 4}" y1="{ya:.1f}" y2="{ya:.1f}"/>'
+                 f'<text class="sv-avgl" x="{W - RIGHT + 7}" y="{ya + 4:.1f}">{escape(compact(mean, currency))}</text>')
+    else:
+        guide = ""
     net = sum((m["net"] for _, m in months), ZERO)
     label = (f"Cash flows, {escape(currency)}: {month_name(months[0][0])} to {month_name(months[-1][0])}, net "
-             f"{escape(fmt(net, currency))}")
-    return f'<svg class="sv-plot" viewBox="0 0 {W} {H}" role="img" aria-label="{label}">{baseline}{"".join(out)}{"".join(cards)}</svg>'
+             f"{escape(fmt(net, currency))}" + (f", average net per month {escape(fmt(mean, currency))}" if mean is not None else ""))
+    return f'<svg class="sv-plot" viewBox="0 0 {W} {H}" role="img" aria-label="{label}">{baseline}{"".join(out)}{guide}{"".join(cards)}</svg>'
 
 
 def table(months, currency, partial, so_far):
@@ -186,17 +204,17 @@ def section(months, currency, *, href, selected=frozenset(), partial=frozenset()
     """The whole block, or '' when there is not enough history to say anything."""
     if sum(1 for _, m in months if m["rows"]) < MIN_MONTHS:      # two months that actually hold transactions
         return ""
-    done = [(k, m) for k, m in months if k != so_far and m["rows"]]
-    recent = done[-AVERAGE_MONTHS:]
-    n = len(recent)
-    average = lambda name: sum((m[name] for _, m in recent), ZERO) / n
+    last = recent(months, so_far)
+    n = len(last)
+    average = lambda name: sum((m[name] for _, m in last), ZERO) / n
     headline = (f'Average per month over the last {n} month{"s" if n != 1 else ""}: '
                 f'in <span class="sv-num">{escape(compact(average("money_in"), currency))}</span> · '
                 f'out <span class="sv-num">{escape(compact(average("money_out"), currency))}</span> · '
                 f'net <span class="sv-num">{escape(compact(average("net"), currency))}</span>')
     legend = ('<p class="sv-legend"><span><i class="sv-key sv-up"></i> Money in</span> '
               '<span><i class="sv-key sv-down"></i> Money out</span> '
-              '<span><i class="sv-key sv-dotkey"></i> Net</span></p>')
+              '<span><i class="sv-key sv-dotkey"></i> Net</span> '
+              '<span><i class="sv-key sv-avgkey"></i> Average net per month</span></p>')
     why = "; ".join(f'{g["name"]} {"has no synced data" if g["since"] is None else "only has data from " + month_name(str(g["since"])[:7])}'
                     for g in list(gaps)[:3])
     note = ("Everything is counted, one-off items included. Left out: transfers between your own accounts (card payments, "
