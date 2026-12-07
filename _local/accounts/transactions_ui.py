@@ -18,7 +18,7 @@ from urllib.parse import parse_qsl, urlencode
 
 from html import escape as _esc  # noqa: F401
 from decimal import Decimal
-from tx_cashflow_chart import flows as cashflow_flows, month_keys, section as cashflow_section
+from tx_cashflow_chart import caption as cashflow_caption, flows as cashflow_flows, month_keys, section as cashflow_section, window_average
 from tx_range import DEFAULT_PERIOD, PERIODS, add_months, comparisons as period_comparisons, earliest_date, resolve_span
 from tx_bars import CURRENT, legend_chip, ordered, stacked_bar, tooltip
 from tx_filters import currency_tabs, find_form, min_tabs, month_picker, pending_toggle, period_tabs, recent_months, view_tabs
@@ -480,7 +480,7 @@ CASH_KINDS = frozenset(("checking", "savings", "saving", "cash", "credit card", 
 CHART_MONTHS, CHART_MAX_MONTHS = 12, 36
 
 
-def _cashflow(db, f, span, today, allowed_views, context, currencies):
+def _cashflow(db, f, span, today, allowed_views, context):
     """The Cash flows block(s): the open view over the last 12 months (longer if the open period reaches back further),
     filtered by the same list filters as the rows below, with the open period highlighted and every month a link."""
     this = today.replace(day=1)
@@ -493,8 +493,10 @@ def _cashflow(db, f, span, today, allowed_views, context, currencies):
     note = "; ".join(x for x in (f'search “{f["q"]}”' if f["q"] else "", ", ".join(_cats(f)),
                                  f'larger than {f["min"]}' if f["min"] else "", _FLOW_NOTE.get(f["flow"], "")) if x)
     href = lambda key: _location(dict(f, month=key, **{"from": "", "to": ""}))
+    range_href = _location(dict(f, month="", **{"from": "FROMMONTH", "to": "TOMONTH"}))   # dashboard.js fills in a dragged range
     out = ""
-    for currency in currencies:
+    # Currencies come from the chart's own months, not the open period: a quiet period must not hide the history.
+    for currency in sorted({r["currency"] for r in wide.rows if not r["pending"] and (not f["currency"] or r["currency"] == f["currency"])}):
         mine = [r for r in rows if r["currency"] == currency]
         seen = sorted({(r["posted_date"] or "")[:7] for r in wide.rows if r["currency"] == currency and not r["pending"]})
         if not seen:
@@ -511,9 +513,11 @@ def _cashflow(db, f, span, today, allowed_views, context, currencies):
                 for c in cash if c["start_at"] is None or utc_date(c["start_at"]) > date.fromisoformat(keys[0] + "-01")]
         selected = {k for k in keys if date.fromisoformat(k + "-01") < span.end
                     and add_months(date.fromisoformat(k + "-01"), 1) > span.start}
+        average = window_average(mine, max(span.start, first), span.end, today)        # the open period decides the average
         out += cashflow_section([(k, by[k]) for k in keys], currency, href=href, selected=selected,
                                 partial={k for k in keys if partial_month(k)}, so_far=this.strftime("%Y-%m"),
-                                gaps=gaps, filters_note=note)
+                                gaps=gaps, filters_note=note, average=average,
+                                average_text=cashflow_caption(span.label, average), range_href=range_href)
     return out
 
 
@@ -575,7 +579,7 @@ def render_transactions(db, query, *, token, allowed_views, can_sync=False, toda
         summary = '<div class="cards">' + "".join(totals) + "</div>" + notes_html()
     if not any(not r["pending"] for r in snap.rows) and totals:
         summary += '<p class="acct-sub">No posted transactions reported for this period in this view.</p>'
-    summary += _cashflow(db, f, span, today, allowed_views, context, sorted(snap.totals))   # the trend the one-period card can't show
+    summary += _cashflow(db, f, span, today, allowed_views, context)   # the trend the one-period card can't show
 
     rows = []
     q = f["q"].casefold().strip()

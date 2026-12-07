@@ -9,6 +9,7 @@ The rows arrive already scoped to the open view and filtered by the page's list 
 flow), so the chart and the list below it always describe the same transactions. The page's CSP forbids inline styles:
 presentation attributes and CSS classes only (style.css).
 """
+from datetime import timedelta
 from decimal import Decimal
 from html import escape
 from math import ceil
@@ -25,6 +26,7 @@ MIN_MONTHS = 2
 ZERO = Decimal(0)
 TIP_W, TIP_LINE = 150, 17           # the hover card: width in chart units, height of one line
 AVERAGE_MONTHS = 6
+MONTH_DAYS = Decimal("30.4375")     # a rolling window (30 days, YTD ...) is scaled to a month by days / 30.4375
 
 
 def recent(months, so_far=None):
@@ -58,12 +60,52 @@ def month_keys(first, last):
     return out
 
 
+def counted(r):
+    """The summary card's rule: pending rows, card payments to confirm and transfers between your own accounts do not count."""
+    return not (r["pending"] or r["effective_transfer"] or r["flow"] == "Review card credit")
+
+
+def window_average(rows, start, end, today):
+    """Average per month over [start, end) (end clipped to today): in, out and net.
+
+    A window of whole calendar months is averaged over that many months (Sep to Nov is three); anything else (30 days,
+    year to date, a window that includes the month so far) is scaled to a month by days / 30.4375. Same row rules as
+    the columns and the summary card, so a one-month window equals that month's column exactly."""
+    end = min(end, today + timedelta(days=1))
+    start = min(start, end)
+    days = (end - start).days
+    total_in = total_out = ZERO
+    for r in rows:
+        day = r["posted_date"] or ""
+        if not counted(r) or not (str(start) <= day < str(end)):
+            continue
+        amount = Decimal(r["amount"])
+        if r["refund"]:
+            total_out -= amount
+        elif amount > 0:
+            total_in += amount
+        elif amount < 0:
+            total_out += -amount
+    whole = days > 0 and start.day == 1 and end.day == 1
+    months = Decimal((end.year - start.year) * 12 + end.month - start.month) if whole else Decimal(days) / MONTH_DAYS
+    if months <= 0:
+        return dict(money_in=ZERO, money_out=ZERO, net=ZERO, months=ZERO, whole=False, days=days)
+    return dict(money_in=total_in / months, money_out=total_out / months, net=(total_in - total_out) / months,
+                months=months, whole=whole, days=days)
+
+
+def caption(label, avg):
+    """'The last 30 days', 'Sep 2026 to Nov 2026 · 3 months': what the average above is an average of."""
+    text = label[:1].upper() + label[1:]
+    return f"{text} · {int(avg['months'])} months" if avg["whole"] and avg["months"] > 1 else text
+
+
 def flows(rows, keys):
     """{month: dict(money_in, money_out, net, top_in, top_out, rows)} over the already-filtered rows, by the card's rules."""
     out = {k: dict(money_in=ZERO, money_out=ZERO, top_in=None, top_out=None, rows=0) for k in keys}
     for r in rows:
         month = (r["posted_date"] or "")[:7]
-        if r["pending"] or r["effective_transfer"] or r["flow"] == "Review card credit" or month not in out:
+        if not counted(r) or month not in out:
             continue
         m, amount = out[month], Decimal(r["amount"])
         m["rows"] += 1
@@ -128,11 +170,12 @@ def _card(i, cx, key, m, currency, partial, so_far):
     return f'<g class="sv-tip sv-t{i}" aria-hidden="true">{"".join(parts)}</g>'
 
 
-def chart(months, currency, *, href, selected=frozenset(), partial=frozenset(), so_far=None):
+def chart(months, currency, *, href, selected=frozenset(), partial=frozenset(), so_far=None, avg_net=None, range_href=""):
     """The SVG. `months` is [(key, flows)]; `href(key)` gives each column's link; `selected` keys get a background band."""
     n = len(months)
-    top_value = max([m["money_in"] for _, m in months] + [ZERO])
-    bottom_value = max([m["money_out"] for _, m in months] + [ZERO])
+    mean = avg_net if avg_net is not None else average_net(months, so_far)
+    top_value = max([m["money_in"] for _, m in months] + [mean or ZERO, ZERO])          # the average line stays inside the plot
+    bottom_value = max([m["money_out"] for _, m in months] + [-(mean or ZERO), ZERO])
     span = top_value + bottom_value or Decimal(1)
     plot = H - TOP - BOTTOM
     y0 = TOP + plot * float(top_value / span)
@@ -142,14 +185,16 @@ def chart(months, currency, *, href, selected=frozenset(), partial=frozenset(), 
     step = ceil(n / 13)                                        # name every k-th month when there are many columns
     best_in = max(range(n), key=lambda i: months[i][1]["money_in"])
     best_out = max(range(n), key=lambda i: months[i][1]["money_out"])
-    out, cards = [], []
+    out, cards, labels = [], [], []
     for i, (key, m) in enumerate(months):
         cx = LEFT + slot * (i + 0.5)
         x = cx - width / 2
         fade = " sv-part" if key in partial or key == so_far else ""
         body = ""
+        band = f'x="{cx - slot / 2:.1f}" y="{TOP - 12}" width="{slot:.1f}" height="{H - TOP + 4}"'
         if key in selected:
-            body += f'<rect class="sv-sel" x="{cx - slot / 2:.1f}" y="{TOP - 12}" width="{slot:.1f}" height="{H - TOP + 4}"/>'
+            body += f'<rect class="sv-sel" {band}/>'
+        body += f'<rect class="sv-pick" {band}/>'
         if m["money_in"]:
             h = max(float(m["money_in"]) * scale, 1.5)
             body += f'<path class="sv-up{fade}" d="{_col(x, width, y0, h, True)}"/>'
@@ -159,21 +204,22 @@ def chart(months, currency, *, href, selected=frozenset(), partial=frozenset(), 
         if m["rows"]:
             body += f'<circle class="sv-net" cx="{cx:.1f}" cy="{y0 - float(m["net"]) * scale:.1f}" r="{DOT}"/>'
         if i == best_in and m["money_in"]:
-            body += (f'<text class="sv-val" x="{cx:.1f}" y="{y0 - float(m["money_in"]) * scale - 5:.1f}" '
-                     f'text-anchor="middle">{escape(compact(m["money_in"], currency))}</text>')
+            labels.append(f'<text class="sv-val" x="{cx:.1f}" y="{y0 - float(m["money_in"]) * scale - 5:.1f}" '
+                          f'text-anchor="middle">{escape(compact(m["money_in"], currency))}</text>')
         if i == best_out and m["money_out"] > 0:
-            body += (f'<text class="sv-val" x="{cx:.1f}" y="{y0 + float(m["money_out"]) * scale + 12:.1f}" '
-                     f'text-anchor="middle">{escape(compact(-m["money_out"], currency))}</text>')
+            labels.append(f'<text class="sv-val" x="{cx:.1f}" y="{y0 + float(m["money_out"]) * scale + 12:.1f}" '
+                          f'text-anchor="middle">{escape(compact(-m["money_out"], currency))}</text>')
         if i % step == 0 or i == n - 1:
             name = MONTHS[int(key[5:7]) - 1] if key != so_far else "Now"
             body += f'<text class="sv-axis" x="{cx:.1f}" y="{H - 10}" text-anchor="middle">{name}</text>'
         # The hit area spans the whole slot, a bigger target than the thin marks, for mouse and touch.
         hit = f'<rect class="sv-hit" x="{cx - slot / 2:.1f}" y="{TOP - 12}" width="{slot:.1f}" height="{H - TOP + 4}"/>'
-        out.append(f'<a class="sv-col sv-c{i}" href="{escape(href(key))}" '
+        data = (f'data-month="{key}" data-in="{m["money_in"]}" data-out="{m["money_out"]}"'
+                + (' data-partial="1"' if key == so_far else ""))
+        out.append(f'<a class="sv-col sv-c{i}" href="{escape(href(key))}" {data} '
                    f'aria-label="{escape(_describe(key, m, currency, key in partial, key == so_far))}">{hit}{body}</a>')
         cards.append(_card(i, cx, key, m, currency, key in partial, key == so_far))
     baseline = f'<line class="sv-zero" x1="{LEFT}" x2="{W - RIGHT}" y1="{y0:.1f}" y2="{y0:.1f}"/>'
-    mean = average_net(months, so_far)
     if mean is not None:
         # The typical month on the same axis: a dotted line at the average net, labelled at the right end.
         ya = y0 - float(mean) * scale
@@ -184,7 +230,10 @@ def chart(months, currency, *, href, selected=frozenset(), partial=frozenset(), 
     net = sum((m["net"] for _, m in months), ZERO)
     label = (f"Cash flows, {escape(currency)}: {month_name(months[0][0])} to {month_name(months[-1][0])}, net "
              f"{escape(fmt(net, currency))}" + (f", average net per month {escape(fmt(mean, currency))}" if mean is not None else ""))
-    return f'<svg class="sv-plot" viewBox="0 0 {W} {H}" role="img" aria-label="{label}">{baseline}{"".join(out)}{guide}{"".join(cards)}</svg>'
+    symbol = SYMBOLS.get(currency, currency + "\u00a0")
+    geometry = (f'data-n="{n}" data-left="{LEFT}" data-slot="{slot:.4f}" data-y0="{y0:.3f}" data-scale="{scale:.6f}" '
+                f'data-symbol="{escape(symbol)}" data-currency="{escape(currency)}" data-range-href="{escape(range_href)}"')
+    return f'<svg class="sv-plot" viewBox="0 0 {W} {H}" {geometry} role="img" aria-label="{label}">{baseline}{"".join(out)}{"".join(labels)}{guide}{"".join(cards)}</svg>'
 
 
 def table(months, currency, partial, so_far):
@@ -200,17 +249,33 @@ def table(months, currency, partial, so_far):
             f'({escape(currency)}). Net = money in − money out.</caption>{head}{rows}</table></div></details>')
 
 
-def section(months, currency, *, href, selected=frozenset(), partial=frozenset(), so_far=None, gaps=(), filters_note=""):
-    """The whole block, or '' when there is not enough history to say anything."""
+def tiles(avg, currency, text):
+    """Average per month as three stat tiles (label, value), plus what it averages and the drag-select controls."""
+    def tile(role, label, mark, value):
+        return (f'<div class="sv-tile"><span class="sv-tile-l">{mark}{label}</span>'
+                f'<strong class="sv-tile-v" data-avg="{role}" title="{escape(fmt(value, currency))}">'
+                f'{escape(compact(value, currency))}</strong></div>')
+    return ('<div class="sv-avg-block"><p class="sv-avg-title">Average per month</p>'
+            '<div class="sv-tiles" role="group" aria-label="Average per month">'
+            + tile("in", "Money in", '<i class="sv-key sv-up"></i> ', avg["money_in"])
+            + tile("out", "Money out", '<i class="sv-key sv-down"></i> ', avg["money_out"])
+            + tile("net", "Net", '<i class="sv-key sv-dotkey"></i> ', avg["net"]) + '</div>'
+            f'<p class="sv-avg-cap"><span data-avg-caption>{escape(text)}</span>'
+            ' <button type="button" class="sv-avg-reset" data-avg-reset hidden>Reset</button>'
+            ' <a class="sv-avg-open" data-avg-open hidden href="#">Open these months</a></p></div>')
+
+
+def section(months, currency, *, href, selected=frozenset(), partial=frozenset(), so_far=None, gaps=(), filters_note="",
+            average=None, average_text="", range_href=""):
+    """The whole block, or '' when there is not enough history to say anything. `average` (from window_average) is the
+    open period's average per month; without it the last six full months are averaged."""
     if sum(1 for _, m in months if m["rows"]) < MIN_MONTHS:      # two months that actually hold transactions
         return ""
-    last = recent(months, so_far)
-    n = len(last)
-    average = lambda name: sum((m[name] for _, m in last), ZERO) / n
-    headline = (f'Average per month over the last {n} month{"s" if n != 1 else ""}: '
-                f'in <span class="sv-num">{escape(compact(average("money_in"), currency))}</span> · '
-                f'out <span class="sv-num">{escape(compact(average("money_out"), currency))}</span> · '
-                f'net <span class="sv-num">{escape(compact(average("net"), currency))}</span>')
+    if average is None:
+        last = recent(months, so_far)
+        k = len(last) or 1
+        average = {name: sum((m[name] for _, m in last), ZERO) / k for name in ("money_in", "money_out", "net")}
+        average_text = average_text or f"The last {len(last)} full month{'s' if len(last) != 1 else ''}"
     legend = ('<p class="sv-legend"><span><i class="sv-key sv-up"></i> Money in</span> '
               '<span><i class="sv-key sv-down"></i> Money out</span> '
               '<span><i class="sv-key sv-dotkey"></i> Net</span> '
@@ -218,10 +283,11 @@ def section(months, currency, *, href, selected=frozenset(), partial=frozenset()
     why = "; ".join(f'{g["name"]} {"has no synced data" if g["since"] is None else "only has data from " + month_name(str(g["since"])[:7])}'
                     for g in list(gaps)[:3])
     note = ("Everything is counted, one-off items included. Left out: transfers between your own accounts (card payments, "
-            "moves between banks). A refund in a category lowers spending. The largest single item each month is in the "
-            "table; hover a month for its cash in and out, click it to open it." + (f" Lighter columns are partial: {why}." if partial and why else
-                                                             " Lighter columns are partial." if partial else ""))
+            "moves between banks). A refund in a category lowers spending. The averages follow the period you have open "
+            "(a rolling period is scaled to a month by days \u00f7 30.4); drag across the months to average just those. "
+            "The largest single item each month is in the table; hover a month for its cash in and out, click it to open it."
+            + (f" Lighter columns are partial: {why}." if partial and why else " Lighter columns are partial." if partial else ""))
     filt = f'<p class="acct-sub sv-filt">Filtered: {escape(filters_note)}</p>' if filters_note else ""
-    return (f'<section class="tx-saved cards"><article class="card"><h2>Cash flows</h2><p class="sv-head">{headline}</p>{filt}'
-            f'{legend}{chart(months, currency, href=href, selected=selected, partial=partial, so_far=so_far)}'
+    return (f'<section class="tx-saved cards"><article class="card"><h2>Cash flows</h2>{tiles(average, currency, average_text)}{filt}'
+            f'{legend}{chart(months, currency, href=href, selected=selected, partial=partial, so_far=so_far, avg_net=average["net"], range_href=range_href)}'
             f'<p class="acct-sub">{escape(note)}</p>{table(months, currency, partial, so_far)}</article></section>')

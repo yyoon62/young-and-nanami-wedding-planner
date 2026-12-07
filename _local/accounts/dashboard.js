@@ -445,3 +445,95 @@
     location.href = chip.href;
   });
 })();
+
+// Cash flows (Transactions): drag across the month columns to average just those months. The tiles and the dotted line
+// recalculate as you drag; a plain click on one column is still a link to that month; Reset (or Escape) puts the open
+// period's average back, and "Open these months" turns the drag into a real range filter. Without script (or pointer
+// events) nothing changes: the server-rendered average for the open period stays.
+(() => {
+  const monthName = key => new Date(Date.UTC(+key.slice(0, 4), +key.slice(5, 7) - 1, 1))
+    .toLocaleDateString("en-US", {month: "short", year: "numeric", timeZone: "UTC"});
+
+  const setup = box => {
+    const svg = box.querySelector(".sv-plot");
+    if (!svg || !window.PointerEvent) return;
+    const cols = Array.from(svg.querySelectorAll(".sv-col"));
+    const tile = {in: box.querySelector('[data-avg="in"]'), out: box.querySelector('[data-avg="out"]'),
+                  net: box.querySelector('[data-avg="net"]')};
+    const caption = box.querySelector("[data-avg-caption]"), reset = box.querySelector("[data-avg-reset]");
+    const open = box.querySelector("[data-avg-open]"), line = svg.querySelector(".sv-avg"), label = svg.querySelector(".sv-avgl");
+    if (!cols.length || !tile.in || !tile.out || !tile.net || !caption || !reset || !open || !line || !label) return;
+    const n = cols.length, left = +svg.dataset.left, slot = +svg.dataset.slot, y0 = +svg.dataset.y0, scale = +svg.dataset.scale;
+    const symbol = svg.dataset.symbol, money = new Intl.NumberFormat("en-US", {style: "currency", currency: svg.dataset.currency});
+    const original = {tiles: ["in", "out", "net"].map(k => [tile[k].textContent, tile[k].title]), caption: caption.textContent,
+                      y: line.getAttribute("y1"), label: label.textContent, labelY: label.getAttribute("y")};
+    const compact = v => {                      // the same short form as the server ($23.2k, -$850)
+      const size = Math.round(Math.abs(v));
+      return (v < 0 ? "-" : "") + symbol + (size >= 1000 ? (size / 1000).toFixed(1).replace(/\.0$/, "") + "k" : String(size));
+    };
+    let anchor = -1, last = -1, active = false, dragged = false, suppress = false;
+
+    const indexAt = event => {
+      const box = svg.getBoundingClientRect(), x = (event.clientX - box.left) / box.width * svg.viewBox.baseVal.width;
+      return Math.max(0, Math.min(n - 1, Math.floor((x - left) / slot)));
+    };
+    const paint = (a, b) => cols.forEach((col, i) => col.classList.toggle("is-picked", a >= 0 && i >= Math.min(a, b) && i <= Math.max(a, b)));
+    const restore = () => {
+      ["in", "out", "net"].forEach((k, i) => { tile[k].textContent = original.tiles[i][0]; tile[k].title = original.tiles[i][1]; });
+      caption.textContent = original.caption;
+      line.setAttribute("y1", original.y); line.setAttribute("y2", original.y);
+      label.textContent = original.label; label.setAttribute("y", original.labelY);
+      paint(-1, -1);
+      reset.hidden = open.hidden = true;
+      anchor = last = -1;
+    };
+    const summarize = (a, b) => {
+      const picked = cols.slice(Math.min(a, b), Math.max(a, b) + 1);
+      const whole = picked.filter(col => !col.dataset.partial);        // the month in progress is never averaged
+      if (!whole.length) return;
+      const k = whole.length;
+      const avgIn = whole.reduce((s, col) => s + +col.dataset.in, 0) / k, avgOut = whole.reduce((s, col) => s + +col.dataset.out, 0) / k;
+      const net = avgIn - avgOut;
+      [["in", avgIn], ["out", avgOut], ["net", net]].forEach(([key, value]) => {
+        tile[key].textContent = compact(value);
+        tile[key].title = money.format(value);
+      });
+      const y = (y0 - net * scale).toFixed(1);
+      line.setAttribute("y1", y); line.setAttribute("y2", y);
+      label.textContent = compact(net); label.setAttribute("y", (y0 - net * scale + 4).toFixed(1));
+      const first = whole[0].dataset.month, end = whole[k - 1].dataset.month;
+      caption.textContent = "Selected: " + monthName(first) + (k > 1 ? " to " + monthName(end) : "") + " · " + k + " month" + (k > 1 ? "s" : "");
+      reset.hidden = open.hidden = false;
+      open.href = svg.dataset.rangeHref.replace("FROMMONTH", first).replace("TOMONTH", end);
+    };
+
+    const move = event => {
+      const i = indexAt(event);
+      if (i === last) return;
+      last = i; dragged = true;
+      paint(anchor, last); summarize(anchor, last);
+    };
+    const finish = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+      active = false;
+      suppress = dragged;                         // the click that follows a drag must not follow the link
+      setTimeout(() => { suppress = false; }, 0);
+    };
+    svg.addEventListener("pointerdown", event => {
+      if (event.button !== 0 || active) return;
+      active = true; dragged = false; anchor = last = indexAt(event);
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", finish);
+      window.addEventListener("pointercancel", finish);
+    });
+    svg.addEventListener("click", event => { if (suppress) { event.preventDefault(); event.stopPropagation(); } }, true);
+    svg.addEventListener("dragstart", event => event.preventDefault());
+    // A mouse press must not leave focus on the link under it (its hover card would stay open); the keyboard still reaches it.
+    svg.addEventListener("mousedown", event => event.preventDefault());
+    reset.addEventListener("click", restore);
+    document.addEventListener("keydown", event => { if (event.key === "Escape" && !reset.hidden) restore(); });
+  };
+  document.querySelectorAll(".tx-saved").forEach(setup);
+})();
