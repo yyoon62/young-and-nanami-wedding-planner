@@ -6,7 +6,7 @@ import unittest
 
 from transactions import period_snapshot
 from transactions_ui import render_transactions
-from tx_cashflow_chart import TOP, H, BOTTOM, average_net, chart, compact, flows, month_keys, section
+from tx_cashflow_chart import TOP, H, BOTTOM, average_net, caption, chart, compact, flows, month_keys, section, window_average
 from transactions_ui import CHART_MAX_MONTHS
 from tx_fixture import Fixture, TOKEN, VIEWS, cover, put_row, source_of
 
@@ -48,6 +48,7 @@ class Pure(unittest.TestCase):
         months = [fake_month(f"2026-{m:02d}", i * 100 + 500, i * 50 + 300) for m, i in zip(range(1, 9), range(8))]
         svg = chart(months, "USD", href=lambda k: "#")
         self.assertEqual(len(re.findall(r'class="sv-val"', svg)), 2)
+        self.assertGreater(svg.index('class="sv-val"'), svg.rindex('class="sv-hit"'))                   # figures sit above every column's band
         self.assertEqual(len(re.findall(r'class="sv-axis"', svg)), 8)
 
     def test_partial_and_current_months_are_lighter_and_the_tooltip_says_so(self):
@@ -85,15 +86,69 @@ class Pure(unittest.TestCase):
             self.assertIn(f".sv-c{i}:hover ~ .sv-t{i}", css)
             self.assertIn(f".sv-c{i}:focus ~ .sv-t{i}", css)
 
-    def test_the_headline_is_an_average_per_month_over_the_last_six_full_months(self):
+    def test_the_tiles_show_the_average_per_month_with_exact_figures_on_hover(self):
         months = [fake_month(f"2026-{m:02d}", 100 * m, 50 * m) for m in range(1, 9)]          # Jan..Aug, Aug is the month so far
-        html = section(months, "USD", href=lambda k: "#", so_far="2026-08")
-        head = re.sub(r"<[^>]+>", "", re.search(r'sv-head">(.*?)</p>', html).group(1))
-        self.assertEqual(head, "Average per month over the last 6 months: in $450 · out $225 · net $225")   # Feb..Jul
-        self.assertNotIn("so far", head)
-        self.assertNotIn("full months", head)
-        two = re.sub(r"<[^>]+>", "", re.search(r'sv-head">(.*?)</p>', section(months[:3], "USD", href=lambda k: "#", so_far="2026-03")).group(1))
-        self.assertTrue(two.startswith("Average per month over the last 2 months:"), two)    # fewer than six: says so
+        html = section(months, "USD", href=lambda k: "#", so_far="2026-08")                   # no period given: last six full months
+        tiles = {k: (title, text) for k, title, text in re.findall(r'data-avg="(\w+)" title="([^"]*)">([^<]*)<', html)}
+        self.assertEqual(tiles, {"in": ("$450.00", "$450"), "out": ("$225.00", "$225"), "net": ("$225.00", "$225")})   # Feb..Jul
+        self.assertIn("The last 6 full months", html)
+        self.assertEqual(re.findall(r'<span class="sv-tile-l">(?:<i[^>]*></i> )?([^<]+)</span>', html), ["Money in", "Money out", "Net"])
+        self.assertNotIn("sv-head", html)
+        self.assertIn("Average per month", html)
+
+    def test_a_given_period_average_replaces_the_default_and_moves_the_line(self):
+        months = [fake_month(f"2026-0{m}", 1000, 500) for m in range(1, 5)]
+        avg = dict(money_in=D(900), money_out=D(1400), net=D(-500), months=D(3), whole=True, days=90)
+        html = section(months, "USD", href=lambda k: "#", average=avg, average_text="Sep 2026 to Nov 2026 · 3 months")
+        self.assertIn(">$900<", html)
+        self.assertIn(">$1.4k<", html)
+        self.assertIn(">-$500<", html)
+        self.assertIn("Sep 2026 to Nov 2026 · 3 months", html)
+        svg = html[html.index("<svg"):html.index("</svg>")]
+        base = float(re.search(r'class="sv-zero" x1="[\d.]+" x2="[\d.]+" y1="([\d.]+)"', svg).group(1))
+        self.assertGreater(self.avg_y(svg), base)                                             # a negative average sits below the baseline
+        self.assertIn(">-$500<", svg)                                                         # the line's label is the same figure
+        far = dict(avg, net=D(-5000))                                                         # beyond every column: the plot makes room
+        svg = section(months, "USD", href=lambda k: "#", average=far)
+        self.assertLessEqual(self.avg_y(svg[svg.index("<svg"):]), H - BOTTOM)
+
+    def test_the_chart_carries_what_the_drag_script_needs(self):
+        months = [fake_month("2026-09", 3000, 2000), fake_month("2026-10", 3000, 3500), fake_month("2026-11", 100, 40)]
+        svg = chart(months, "USD", href=lambda k: "#", so_far="2026-11", range_href="/transactions?from=FROMMONTH&to=TOMONTH")
+        for attr in ("data-n=\"3\"", "data-left=", "data-slot=", "data-y0=", "data-scale=", "data-symbol=\"$\"", "data-currency=\"USD\""):
+            self.assertIn(attr, svg)
+        self.assertIn("FROMMONTH", svg)
+        cols = re.findall(r'<a class="sv-col sv-c\d+"[^>]*data-month="([^"]+)" data-in="([^"]+)" data-out="([^"]+)"( data-partial="1")?', svg)
+        self.assertEqual([(m, i, o, bool(p)) for m, i, o, p in cols],
+                         [("2026-09", "3000", "2000", False), ("2026-10", "3000", "3500", False), ("2026-11", "100", "40", True)])
+        self.assertEqual(svg.count('class="sv-pick"'), 3)                                     # a hidden band per column, shown by script
+
+    def test_window_average_whole_months_rolling_windows_and_the_month_so_far(self):
+        def r(day, amount, **kw):
+            row = dict(posted_date=day, amount=amount, pending=False, effective_transfer=False, flow="Cash flow", refund=False, clean_key="x", description="x")
+            return {**row, **kw}
+        rows = [r("2026-09-05", "3000.00"), r("2026-09-10", "-1000.00"), r("2026-10-05", "3000.00"), r("2026-10-10", "-2000.00"),
+                r("2026-11-05", "3000.00"), r("2026-11-10", "-3000.00"), r("2026-10-12", "400.00", refund=True),
+                r("2026-10-15", "-5000.00", effective_transfer=True), r("2026-10-16", "9.00", flow="Review card credit"),
+                dict(r("2026-10-17", "-77.00"), pending=True)]
+        today = date(2026, 12, 15)
+        three = window_average(rows, date(2026, 9, 1), date(2026, 12, 1), today)
+        self.assertEqual((three["money_in"], three["money_out"], three["net"], three["months"], three["whole"]),
+                         (D(3000), D(5600) / 3, D(3400) / 3, D(3), True))                     # Sep..Nov; the refund lowers out; transfers, pending, to-confirm are left out
+        one = window_average(rows, date(2026, 10, 1), date(2026, 11, 1), today)
+        self.assertEqual((one["money_in"], one["money_out"]), (D(3000), D(1600)))             # exactly that month's column
+        self.assertEqual(flows(rows, ["2026-10"])["2026-10"]["money_out"], one["money_out"])
+        rolling = window_average(rows, date(2026, 11, 1), date(2026, 12, 1), date(2026, 11, 15))   # a month still in progress: end clipped to today
+        self.assertFalse(rolling["whole"])
+        self.assertEqual(rolling["days"], 15)
+        self.assertEqual(rolling["money_in"], D(3000) / (D(15) / D("30.4375")))               # scaled to a month by days / 30.4375
+        self.assertEqual(window_average([], date(2026, 9, 1), date(2026, 9, 1), today)["months"], 0)   # an empty window cannot divide by zero
+
+    def test_captions_name_what_is_averaged(self):
+        whole3 = dict(whole=True, months=D(3))
+        self.assertEqual(caption("Sep 2026 to Nov 2026", whole3), "Sep 2026 to Nov 2026 · 3 months")
+        self.assertEqual(caption("November 2026", dict(whole=True, months=D(1))), "November 2026")
+        self.assertEqual(caption("the last 30 days", dict(whole=False, months=D("0.98"))), "The last 30 days")
 
     def avg_y(self, svg):
         return float(re.search(r'class="sv-avg" x1="[\d.]+" x2="[\d.]+" y1="([\d.]+)"', svg).group(1))
@@ -198,6 +253,39 @@ class OnThePage(Fixture, unittest.TestCase):
         big = block(self.html("month=2026-10&min=1000"))
         self.assertIn("larger than 1000", big)
         self.assertIn("Net", big)
+
+    def tiles(self, query):
+        html = block(self.html(query))
+        return {k: v for k, v in re.findall(r'data-avg="(\w+)" title="[^"]*">([^<]*)<', html)}, \
+            re.search(r"data-avg-caption>([^<]*)<", html).group(1)
+
+    def test_the_average_follows_the_open_period(self):
+        sep_nov, caption_ = self.tiles("from=2026-09&to=2026-11")
+        self.assertEqual(caption_, "Sep 2026 to Nov 2026 · 3 months")
+        rows = period_snapshot(self.db, date(2026, 9, 1), date(2026, 12, 1), "Household").rows
+        expected = window_average(rows, date(2026, 9, 1), date(2026, 12, 1), TODAY)
+        self.assertEqual(sep_nov, {"in": compact(expected["money_in"], "USD"), "out": compact(expected["money_out"], "USD"),
+                                   "net": compact(expected["net"], "USD")})
+        october, caption_ = self.tiles("month=2026-10")
+        self.assertEqual(caption_, "Oct 2026")
+        self.assertEqual(october["out"], "$8.8k")                                             # October out: 3500 + 250 + 5000 = 8750
+        self.assertNotEqual(october, sep_nov)
+        quiet, caption_ = self.tiles("period=30d")                                            # Nov 17 to Dec 15: no transactions at all
+        self.assertEqual(caption_, "The last 30 days")
+        self.assertEqual(quiet, {"in": "$0", "out": "$0", "net": "$0"})                       # the history chart is still there
+
+    def test_the_average_follows_the_list_filters_too(self):
+        everything, _ = self.tiles("from=2026-09&to=2026-11")
+        shops, _ = self.tiles("from=2026-09&to=2026-11&q=shop")
+        self.assertNotEqual(everything, shops)
+        self.assertEqual(shops["in"], "$0")                                                   # the search leaves only SHOP rows, all money out or refund
+
+    def test_the_range_link_template_keeps_the_other_filters(self):
+        href = re.search(r'data-range-href="([^"]+)"', block(self.html("month=2026-11&q=shop&cat=Shopping"))).group(1)
+        self.assertIn("from=FROMMONTH", href)
+        self.assertIn("to=TOMONTH", href)
+        self.assertIn("q=shop", href)
+        self.assertNotIn("month=2026", href)
 
     def test_a_longer_period_extends_the_chart_and_one_month_of_history_shows_nothing(self):
         self.assertIn("Cash flows", self.html("period=all"))
