@@ -7,6 +7,7 @@ import unittest
 from transactions import period_snapshot
 from transactions_ui import render_transactions
 from tx_cashflow_chart import chart, compact, flows, month_keys, section
+from transactions_ui import CHART_MAX_MONTHS
 from tx_fixture import Fixture, TOKEN, VIEWS, cover, put_row, source_of
 
 D = Decimal
@@ -34,10 +35,11 @@ class Pure(unittest.TestCase):
     def test_in_up_out_down_net_dot_and_links(self):
         months = [fake_month("2026-09", 3000, 2000), fake_month("2026-10", 3000, 3500), fake_month("2026-11", 100, 0)]
         svg = chart(months, "USD", href=lambda k: f"/transactions?month={k}", selected={"2026-10"})
-        self.assertEqual((svg.count('class="sv-up'), svg.count('class="sv-down'), svg.count('class="sv-net"')), (3, 2, 3))
+        marks = re.sub(r'<g class="sv-tip .*?</g>', "", svg)                              # the hover cards carry their own swatches
+        self.assertEqual((marks.count('class="sv-up'), marks.count('class="sv-down'), marks.count('class="sv-net"')), (3, 2, 3))
         self.assertEqual(svg.count('class="sv-zero"'), 1)
         self.assertEqual(svg.count('class="sv-sel"'), 1)                                  # the open period is highlighted
-        self.assertEqual(re.findall(r'<a class="sv-col" href="([^"]+)"', svg), [f"/transactions?month=2026-{m:02d}" for m in (9, 10, 11)])
+        self.assertEqual(re.findall(r'<a class="sv-col sv-c\d+" href="([^"]+)"', svg), [f"/transactions?month=2026-{m:02d}" for m in (9, 10, 11)])
         base = float(re.search(r'class="sv-zero" x1="[\d.]+" x2="[\d.]+" y1="([\d.]+)"', svg).group(1))
         up = float(re.search(r'class="sv-up" d="M[\d.]+,([\d.]+)V', svg).group(1))
         self.assertEqual(up, base)                                                        # columns grow from the baseline
@@ -55,6 +57,43 @@ class Pure(unittest.TestCase):
         self.assertIn("so far", svg)
         self.assertIn("no synced data for the whole month", svg)
         self.assertIn(">Now<", svg)
+
+    def test_each_column_has_a_hover_card_with_its_cash_in_cash_out_and_net(self):
+        months = [fake_month("2026-09", 3000, 2000), fake_month("2026-10", 1234, 3500), fake_month("2026-11", 100, 0)]
+        svg = chart(months, "USD", href=lambda k: "#")
+        cards = re.findall(r'<g class="sv-tip sv-t(\d+)" aria-hidden="true">(.*?)</g>', svg)
+        self.assertEqual([i for i, _ in cards], ["0", "1", "2"])                       # paired with .sv-c0 .sv-c1 .sv-c2
+        text = re.sub(r"<[^>]+>", " ", cards[1][1])
+        for expected in ("Oct 2026", "Cash in", "$1,234", "Cash out", "$3,500", "Net", "-$2,266"):
+            self.assertIn(expected, text)
+        self.assertLess(svg.index("sv-c2"), svg.index("sv-tip sv-t0"))                  # every card is drawn after every column
+        self.assertNotIn("<title", svg)                                                 # no second, native tooltip
+        partial = chart(months, "USD", href=lambda k: "#", partial={"2026-10"})
+        self.assertIn("Partial data", partial)                                          # short enough to fit the 150-unit card
+        self.assertIn('aria-label="Oct 2026: in $1,234.00', svg)                        # the same facts for screen readers
+
+    def test_the_card_sits_on_the_side_away_from_its_column(self):
+        months = [fake_month(f"2026-{m:02d}", 100, 50) for m in range(1, 9)]
+        svg = chart(months, "USD", href=lambda k: "#")
+        x = lambda i: float(re.search(rf'sv-t{i}" aria-hidden="true"><rect class="sv-tipbox" x="([\d.]+)"', svg).group(1))
+        self.assertGreater(x(0), 200)                                                   # first column: card on the right
+        self.assertLess(x(7), 200)                                                      # last column: card on the left
+
+    def test_the_stylesheet_pairs_every_possible_column_with_its_card(self):
+        css = open("style.css").read()
+        for i in range(CHART_MAX_MONTHS):
+            self.assertIn(f".sv-c{i}:hover ~ .sv-t{i}", css)
+            self.assertIn(f".sv-c{i}:focus ~ .sv-t{i}", css)
+
+    def test_the_headline_is_an_average_per_month_over_the_last_six_full_months(self):
+        months = [fake_month(f"2026-{m:02d}", 100 * m, 50 * m) for m in range(1, 9)]          # Jan..Aug, Aug is the month so far
+        html = section(months, "USD", href=lambda k: "#", so_far="2026-08")
+        head = re.sub(r"<[^>]+>", "", re.search(r'sv-head">(.*?)</p>', html).group(1))
+        self.assertEqual(head, "Average per month over the last 6 months: in $450 · out $225 · net $225")   # Feb..Jul
+        self.assertNotIn("so far", head)
+        self.assertNotIn("full months", head)
+        two = re.sub(r"<[^>]+>", "", re.search(r'sv-head">(.*?)</p>', section(months[:3], "USD", href=lambda k: "#", so_far="2026-03")).group(1))
+        self.assertTrue(two.startswith("Average per month over the last 2 months:"), two)    # fewer than six: says so
 
     def test_all_zero_months_do_not_divide_by_zero(self):
         self.assertIn("<svg", chart([fake_month("2026-10", 0, 0), fake_month("2026-11", 0, 0)], "USD", href=lambda k: "#"))
@@ -116,7 +155,7 @@ class OnThePage(Fixture, unittest.TestCase):
         self.assertNotIn("style=", block(html))
 
     def test_months_link_to_themselves_and_keep_the_other_filters(self):
-        links = re.findall(r'<a class="sv-col" href="([^"]+)"', block(self.html("month=2026-11&q=shop&cat=Shopping")))
+        links = re.findall(r'<a class="sv-col sv-c\d+" href="([^"]+)"', block(self.html("month=2026-11&q=shop&cat=Shopping")))
         self.assertTrue(links)
         self.assertTrue(all("q=shop" in l and "cat=Shopping" in l for l in links), links)
         self.assertEqual({re.search(r"month=(\d{4}-\d{2})", l).group(1) for l in links} >= {"2026-09", "2026-10", "2026-11"}, True)
