@@ -9,7 +9,7 @@ query), application/x-www-form-urlencoded and strictly bounded raw bytes. Do not
 use the baseline dict of first form values; duplicates must be rejected.
 """
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from html import escape
 import re
 import secrets
@@ -18,9 +18,8 @@ from urllib.parse import parse_qsl, urlencode
 
 from html import escape as _esc  # noqa: F401
 from decimal import Decimal
-from saved_monthly import analyse
-from tx_saved_chart import section as saved_section
-from tx_range import DEFAULT_PERIOD, PERIODS, comparisons as period_comparisons, earliest_date, resolve_span
+from tx_cashflow_chart import flows as cashflow_flows, month_keys, section as cashflow_section
+from tx_range import DEFAULT_PERIOD, PERIODS, add_months, comparisons as period_comparisons, earliest_date, resolve_span
 from tx_bars import CURRENT, legend_chip, ordered, stacked_bar, tooltip
 from tx_filters import currency_tabs, find_form, min_tabs, month_picker, pending_toggle, period_tabs, recent_months, view_tabs
 from tx_info import info_box, notes_html
@@ -28,7 +27,7 @@ from tx_money import fmt, fmt_exact, sign_of
 from tx_periods import month_add, month_label, spending_comparison
 from logos import cached_logo, domain_for, fallback_svg
 from transactions import (CURRENCY, VIEWS, _midnight, category_context, edit_transaction, manual_index,
-                          month_dates, period_snapshot)
+                          month_dates, period_snapshot, utc_date)
 from pathlib import Path
 from tx_categories import default_emoji, is_transfer_category, list_categories
 from tx_owners import PEOPLE, effective, effective_owner_of
@@ -459,6 +458,65 @@ def _logo(r, logo_dir):
     return fallback_svg(r["institution"])
 
 
+def _row_listed(r, f, q, chosen):
+    """The list filters (currency, search, category, minimum, flow, review): one rule for the list and the Cash flows chart."""
+    if f["currency"] and f["currency"] != r["currency"]:
+        return False
+    if q and not any(q in r[k].casefold() for k in
+                     ("description", "payee", "category", "nickname", "institution")) \
+            and q not in _flow_label(r).casefold():
+        return False
+    if chosen and (r["category"] or "Uncategorized").casefold() not in chosen:
+        return False
+    if f["min"] and abs(Decimal(r["amount"])) <= Decimal(f["min"]):
+        return False
+    if f["flow"] and not _counted(r, f["flow"]):
+        return False
+    return f["review"] != "1" or r["flow"] == "Review card credit"
+
+
+_FLOW_NOTE = {"in": "money in only", "out": "money out only", "net": "only the rows counted in Net"}
+CASH_KINDS = frozenset(("checking", "savings", "saving", "cash", "credit card", "credit cards"))
+CHART_MONTHS, CHART_MAX_MONTHS = 12, 36
+
+
+def _cashflow(db, f, span, today, allowed_views, context, currencies):
+    """The Cash flows block(s): the open view over the last 12 months (longer if the open period reaches back further),
+    filtered by the same list filters as the rows below, with the open period highlighted and every month a link."""
+    this = today.replace(day=1)
+    first = min(add_months(this, -(CHART_MONTHS - 1)), span.start.replace(day=1))
+    first = max(first, add_months(this, -(CHART_MAX_MONTHS - 1)))
+    wide = period_snapshot(db, first, today + timedelta(days=1), f["view"], show_pending=False,
+                           household_matching="Household" in allowed_views, context=context)
+    q, chosen = f["q"].casefold().strip(), {n.casefold() for n in _cats(f)}
+    rows = [r for r in wide.rows if _row_listed(r, dict(f, review=""), q, chosen)]
+    note = "; ".join(x for x in (f'search “{f["q"]}”' if f["q"] else "", ", ".join(_cats(f)),
+                                 f'larger than {f["min"]}' if f["min"] else "", _FLOW_NOTE.get(f["flow"], "")) if x)
+    href = lambda key: _location(dict(f, month=key, **{"from": "", "to": ""}))
+    out = ""
+    for currency in currencies:
+        mine = [r for r in rows if r["currency"] == currency]
+        seen = sorted({(r["posted_date"] or "")[:7] for r in wide.rows if r["currency"] == currency and not r["pending"]})
+        if not seen:
+            continue
+        keys = month_keys(max(first, date.fromisoformat(seen[0] + "-01")), today)
+        by = cashflow_flows(mine, keys)
+        cash = [c for c in wide.coverage if c["currency"] == currency and c["linked"] and (c["kind"] or "").casefold() in CASH_KINDS]
+
+        def partial_month(key):
+            lo = (date.fromisoformat(key + "-01") - date(1970, 1, 1)).days * 86400
+            return any(c["start_at"] is None or c["start_at"] > lo for c in cash)
+
+        gaps = [dict(name=c["nickname"], since=None if c["start_at"] is None else utc_date(c["start_at"]))
+                for c in cash if c["start_at"] is None or utc_date(c["start_at"]) > date.fromisoformat(keys[0] + "-01")]
+        selected = {k for k in keys if date.fromisoformat(k + "-01") < span.end
+                    and add_months(date.fromisoformat(k + "-01"), 1) > span.start}
+        out += cashflow_section([(k, by[k]) for k in keys], currency, href=href, selected=selected,
+                                partial={k for k in keys if partial_month(k)}, so_far=this.strftime("%Y-%m"),
+                                gaps=gaps, filters_note=note)
+    return out
+
+
 def render_transactions(db, query, *, token, allowed_views, can_sync=False, today=None,
                         open_row=None, open_pick=None, attempt=None, error=None, logo_dir=None):
     """Return fragment for parent page()/send(); read DB in a single parent snapshot."""
@@ -517,27 +575,14 @@ def render_transactions(db, query, *, token, allowed_views, can_sync=False, toda
         summary = '<div class="cards">' + "".join(totals) + "</div>" + notes_html()
     if not any(not r["pending"] for r in snap.rows) and totals:
         summary += '<p class="acct-sub">No posted transactions reported for this period in this view.</p>'
-    for currency in sorted(snap.totals):      # months of history, whatever period is open: the trend the one-period card can't show
-        summary += saved_section(analyse(db, f["view"], currency, today, months_back=12), currency)
+    summary += _cashflow(db, f, span, today, allowed_views, context, sorted(snap.totals))   # the trend the one-period card can't show
 
     rows = []
     q = f["q"].casefold().strip()
     chosen = {n.casefold() for n in _cats(f)}
 
     def listed(r):
-        if f["currency"] and f["currency"] != r["currency"]:
-            return False
-        if q and not any(q in r[k].casefold() for k in
-                         ("description", "payee", "category", "nickname", "institution")) \
-                and q not in _flow_label(r).casefold():
-            return False
-        if chosen and (r["category"] or "Uncategorized").casefold() not in chosen:
-            return False
-        if f["min"] and abs(Decimal(r["amount"])) <= Decimal(f["min"]):
-            return False
-        if f["flow"] and not _counted(r, f["flow"]):
-            return False
-        return f["review"] != "1" or r["flow"] == "Review card credit"
+        return _row_listed(r, f, q, chosen)
 
     shown_rows = [r for r in snap.rows if listed(r)]
     hidden_rows = max(0, len(shown_rows) - ROW_CAP)

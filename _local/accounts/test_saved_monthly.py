@@ -67,6 +67,15 @@ class Saved(Fixture, unittest.TestCase):
         octo = next(m for m in r["months"] if m["month"] == "2026-10")
         self.assertEqual((octo["one_offs"], octo["saved"]), (D(900), D(2500)))   # the refund is outside the headline
 
+    def test_a_categorized_credit_is_a_refund_that_lowers_spending_not_a_one_off(self):
+        self.put("Card", "2026-08-20", "-120.00", "FICTIONAL AIRLINE", stamp="Travel")
+        self.put("Card", "2026-08-25", "50.00", "FICTIONAL AIRLINE REFUND", stamp="Travel")
+        with self.db:
+            self.db.execute("UPDATE account_transactions SET category_manual=1 WHERE category='Travel'")
+        aug = next(m for m in self.result()["months"] if m["month"] == "2026-08")
+        self.assertEqual((aug["spending"], aug["refunds"], aug["one_offs"]), (D(1500 + 120 - 50), D(50), D(0)))
+        self.assertEqual(aug["saved"], D(4000) - D(1570))
+
     def test_card_payment_legs_across_a_month_edge_net_out(self):
         r = self.result()
         # Nov 30's bank leg pairs with the card credit on Dec 1, outside the bars' range: still not spending

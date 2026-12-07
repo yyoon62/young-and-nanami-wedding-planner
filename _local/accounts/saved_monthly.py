@@ -8,12 +8,14 @@ over posted, non-pending rows of non-excluded accounts, using the dashboard's ow
 `tx_categories.resolve` and transfer matching) so the numbers agree with the Transactions page. Parts, never one opaque
 number:
     1. regular pay      credits filed under Income (payroll default, a rule or a manual pick)
-    2. one-offs         every other real credit (refunds, reimbursements, tax refunds, transfers in from outside);
+    2. one-offs         every other real credit (tax refunds, uncategorized deposits, transfers in from outside);
                         shown beside the bar and EXCLUDED from the headline. A credit filed as Income is always pay, even
                         a bonus: only you can say it is not (retag it), the code does not guess
     3. interest/dividends  filed under "Savings & investing" (a transfer-like category), so the dashboard does not count
                         them as income; shown, not in the headline
-    4. real spending    negative rows that are not transfers, card payments, loan payments or moves to investing
+    4. real spending    negative rows that are not transfers, card payments, loan payments or moves to investing,
+                        LESS refunds: a credit carrying a spending category you chose offsets that spending, as on the
+                        Transactions page (so net on that page = saved + one-offs, exactly)
     5. moved to investing  debits from a cash account into "Savings & investing": saving, not spending; it is part of
                         `saved` already (nothing is subtracted), shown so you can see how much of it left the cash accounts
 
@@ -91,7 +93,7 @@ def analyse(db, view, currency, today, *, months_back=None):
     cash_gaps = [dict(name=c["nickname"], since=None if c["start_at"] is None else utc_date(c["start_at"]))
                  for c in linked if (c["kind"] or "").casefold() in CASHLIKE
                  and (c["start_at"] is None or c["start_at"] > _midnight(start))]
-    by_month = {k: dict(month=k, covered=covered(k), cash_covered=covered(k, CASHLIKE), pay=ZERO, one_offs=ZERO, interest=ZERO, spending=ZERO, to_investing=ZERO, into_brokerage=ZERO,
+    by_month = {k: dict(month=k, covered=covered(k), cash_covered=covered(k, CASHLIKE), pay=ZERO, refunds=ZERO, one_offs=ZERO, interest=ZERO, spending=ZERO, to_investing=ZERO, into_brokerage=ZERO,
                         to_confirm=ZERO, biggest_credit=ZERO, rows=0, suggested_rows=0, suggested_spending=ZERO,
                         suggested_transfer_out=ZERO, one_off_rows=0) for k in keys}
     sources = defaultdict(int)
@@ -114,7 +116,11 @@ def analyse(db, view, currency, today, *, months_back=None):
             elif suggested and amount < 0 and is_transfer_category(r["category"]):
                 m["suggested_transfer_out"] += -amount      # left out of spending only because of an unconfirmed guess
         elif amount > 0:
-            if r["category"] == INCOME:
+            if r["refund"]:
+                # Same rule as the Transactions totals: a credit with a spending category you chose offsets that spending.
+                m["spending"] -= amount
+                m["refunds"] += amount
+            elif r["category"] == INCOME:
                 m["pay"] += amount
             else:
                 m["one_offs"] += amount
