@@ -76,7 +76,7 @@ class Months(Fixture, unittest.TestCase):
         html = self.html()
         self.assertRegex(html, r'<span class="partial-flag"[^>]*>📅 Month in progress</span>')
         self.assertEqual(cards(html).count("📅 Month in progress"), 2)   # a note on each currency card (USD, EUR)
-        dining = re.search(r'<a class="tx-leg [^"]*"[^>]*title="Dining: [^"]*">.*?</a>', html, re.S).group(0)
+        dining = re.search(r'<a class="tx-leg [^"]*"[^>]*title="Dining: [^"]*"[^>]*>.*?</a>', html, re.S).group(0)
         for text in ("Dining: $300.00", "38% of spending", "vs Oct 2026: $200.00 (▲ $100.00)",
                      '<span class="amt">$300</span> · 38%'):
             self.assertIn(text, dining)
