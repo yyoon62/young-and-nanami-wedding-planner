@@ -144,6 +144,53 @@ class SyncFlow(unittest.TestCase):
                          [("20.01", "Missing or provider error; retained"), ("21.42", "Updated")])
 
 
+class SyncIssuesLog(unittest.TestCase):
+    setUp, restart, sql = SyncFlow.setUp, SyncFlow.restart, SyncFlow.sql
+
+    def log(self):
+        p = self.path.with_name("sync-issues.log")
+        return [json.loads(l) for l in p.read_text().splitlines()] if p.exists() else []
+
+    def test_first_sync_logs_nothing(self):
+        self.batch.sync()
+        self.assertEqual(self.log(), [])
+
+    def test_unchanged_missing_and_held_accounts_are_logged_privately(self):
+        self.batch.sync()
+        ac = self.provider.payload["accounts"]
+        for a in ac[:10]:
+            a["balance-date"] += 86400      # these update
+        ac[8]["currency"] = "USD"           # held: currency changed (id 10)
+        # ac[10] unchanged (id 12); ac[11] missing (id 13)
+        del ac[11]
+        self.batch.sync()
+        recs = {r["account_id"]: r for r in self.log()}
+        self.assertEqual(set(recs), {10, 12, 13})
+        self.assertEqual(recs[12]["status"], "Unchanged")
+        self.assertEqual(recs[13]["status"], "Missing or provider error; retained")
+        self.assertEqual(recs[10]["status"], "Currency changed; retained")
+        self.assertEqual(recs[12]["asof"], "2024-06-01")
+        self.assertGreater(recs[12]["days_stale"], 0)
+        self.assertRegex(recs[12]["at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        self.assertEqual(self.path.with_name("sync-issues.log").stat().st_mode & 0o777, 0o600)
+        self.batch.sync()                   # same payload: all 12 linked now unchanged/held; appends
+        self.assertEqual(len(self.log()), 3 + 12)
+
+    def test_removed_local_account_logged_without_name(self):
+        self.batch.sync()
+        self.sql("delete from accounts where id=2")
+        self.batch.sync()
+        rec = [r for r in self.log() if r["account_id"] == 2][0]
+        self.assertIn("not recreated", rec["status"])
+        self.assertIsNone(rec["nickname"])
+        self.assertIsNone(rec["days_stale"])
+
+    def test_unwritable_log_does_not_break_sync(self):
+        self.batch.sync()
+        self.path.with_name("sync-issues.log").mkdir()   # a directory: open() fails
+        self.assertIn("unchanged", self.batch.sync()[0])
+
+
 class BridgePrivacy(unittest.TestCase):
     access = "https://fiction:FICTIONAL-PRIVATE@beta-bridge.simplefin.org/simplefin"
     token = base64.b64encode(b"https://bridge.simplefin.org/simplefin/claim/fiction").decode()

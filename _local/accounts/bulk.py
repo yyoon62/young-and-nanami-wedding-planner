@@ -5,6 +5,8 @@ from datetime import date
 from decimal import Decimal
 import hashlib
 import json
+import os
+from pathlib import Path
 import re
 import sqlite3
 from threading import Lock
@@ -152,6 +154,40 @@ def daily_guard_problem(db):
                    f"Next request available at {when}.")
 
 
+ISSUES_LOG = "sync-issues.log"
+
+
+def log_issues(db_path, issues):
+    """Append one JSON line per account that did not update to a private file next to the DB.
+
+    issues: [(local_id, status)]. Best effort: a logging failure never breaks a sync."""
+    if not issues:
+        return
+    try:
+        with closing(sqlite3.connect(db_path)) as db:
+            db.row_factory = sqlite3.Row
+            now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+            today = date.fromisoformat(now[:10])
+            lines = []
+            for local, status in issues:
+                row = db.execute("SELECT institution, nickname, asof FROM accounts WHERE id=?", (local,)).fetchone()
+                rec = {"at": now, "account_id": local, "status": status,
+                       "institution": row["institution"] if row else None,
+                       "nickname": row["nickname"] if row else None,
+                       "asof": row["asof"] if row else None, "days_stale": None}
+                try:
+                    rec["days_stale"] = (today - date.fromisoformat(row["asof"])).days
+                except (TypeError, ValueError):
+                    pass
+                lines.append(json.dumps(rec, ensure_ascii=False) + "\n")
+        path = Path(db_path).with_name(ISSUES_LOG)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as f:
+            f.writelines(lines)
+    except Exception:  # never let logging break a sync
+        pass
+
+
 class Batch:
     def __init__(self, path, provider, validate):
         self.path, self.provider, self.validate = path, provider, validate
@@ -172,6 +208,7 @@ class Batch:
             db.row_factory = sqlite3.Row
             entries, warnings = self.fetch(db)
             added = updated = unchanged = held = 0
+            issues = []
             with db:
                 db.execute("BEGIN IMMEDIATE")
                 links, rows = mappings(db), inventory(db)
@@ -200,6 +237,7 @@ class Batch:
                                     checked=strftime('%Y-%m-%d %H:%M UTC','now') WHERE source=?""",
                                            (max(link["stamp"], e.stamp), e.sign, "Unchanged", key))
                                 unchanged += 1
+                                issues.append((link["local"], "Unchanged"))
                                 continue
                             db.execute("UPDATE accounts SET balance=?, asof=?, side=? WHERE id=?",
                                        (e.values["balance"], e.values["asof"], new_side, row["id"]))
@@ -211,6 +249,7 @@ class Batch:
                             continue
                         db.execute("""UPDATE source_links SET status=?,
                             checked=strftime('%Y-%m-%d %H:%M UTC','now') WHERE source=?""", (status, key))
+                        issues.append((link["local"], status))
                     else:
                         v = e.values
                         local = db.execute("""INSERT INTO accounts
@@ -228,6 +267,8 @@ class Batch:
                             checked=strftime('%Y-%m-%d %H:%M UTC','now') WHERE source=?""",
                                    ("Missing or provider error; retained", key))
                         held += 1
+                        issues.append((link["local"], "Missing or provider error; retained"))
+            log_issues(self.path, issues)
             parts = []
             if added:
                 parts.append(f"{added} added")
