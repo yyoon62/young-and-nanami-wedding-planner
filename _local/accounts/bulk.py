@@ -155,12 +155,15 @@ def daily_guard_problem(db):
 
 
 ISSUES_LOG = "sync-issues.log"
+STALE_DAYS = 2  # an "Unchanged" balance is only logged once it is at least this many days old
 
 
 def log_issues(db_path, issues):
     """Append one JSON line per account that did not update to a private file next to the DB.
 
-    issues: [(local_id, status)]. Best effort: a logging failure never breaks a sync."""
+    issues: [(local_id, status)]. "Unchanged" accounts whose balance is fresher than STALE_DAYS are
+    skipped (re-syncs within a day are normal); held and missing statuses are always logged.
+    Best effort: a logging failure never breaks a sync."""
     if not issues:
         return
     try:
@@ -179,7 +182,11 @@ def log_issues(db_path, issues):
                     rec["days_stale"] = (today - date.fromisoformat(row["asof"])).days
                 except (TypeError, ValueError):
                     pass
+                if status == "Unchanged" and rec["days_stale"] is not None and rec["days_stale"] < STALE_DAYS:
+                    continue
                 lines.append(json.dumps(rec, ensure_ascii=False) + "\n")
+        if not lines:
+            return
         path = Path(db_path).with_name(ISSUES_LOG)
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         with os.fdopen(fd, "a", encoding="utf-8") as f:

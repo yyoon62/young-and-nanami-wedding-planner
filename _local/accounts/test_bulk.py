@@ -176,6 +176,15 @@ class SyncIssuesLog(unittest.TestCase):
         self.batch.sync()                   # same payload: all 12 linked now unchanged/held; appends
         self.assertEqual(len(self.log()), 3 + 12)
 
+    def test_fresh_unchanged_balances_are_not_logged(self):
+        for a in self.provider.payload["accounts"]:
+            a["balance-date"] = int(time.time()) - 60      # as-of today
+        self.batch.sync()
+        del self.provider.payload["accounts"][11]           # missing is always logged
+        self.batch.sync()                                   # the other 11: unchanged but fresh
+        self.assertEqual([(r["account_id"], r["status"]) for r in self.log()],
+                         [(13, "Missing or provider error; retained")])
+
     def test_removed_local_account_logged_without_name(self):
         self.batch.sync()
         self.sql("delete from accounts where id=2")
