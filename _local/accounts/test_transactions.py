@@ -98,6 +98,48 @@ class TransactionsTest(Fixture, unittest.TestCase):
         self.assertEqual(total.credits, Decimal(whole + "." + fraction))
         self.assertEqual(total.net, Decimal("0." + fraction))
 
+    def test_one_connection_down_holds_only_its_accounts(self):
+        self.account("Bank")
+        self.account("Retirement")
+        self.accounts["Retirement"]["conn_id"] = "down-connection"
+        with self.db:
+            self.db.execute("UPDATE source_links SET source=? WHERE local=(SELECT id FROM accounts WHERE nickname='Retirement')",
+                            (fingerprint(self.bridge.namespace, "down-connection", "Retirement"),))
+        self.add("Bank", tx("b", "2026-12-10", "-5", "Coffee"))
+        self.add("Retirement", tx("r", "2026-12-10", "-7", "Stale fee"))
+        def down(data):
+            data["connections"].append(dict(conn_id="down-connection"))
+            data["accounts"] = [a for a in data["accounts"] if a["conn_id"] != "down-connection"]
+            data["errlist"] = [{"code": "con.auth", "conn_id": "down-connection", "msg": "<private>"}]
+            return data
+        self.alter = down
+        result = self.sync()
+        self.assertTrue(result.caught_up)
+        self.assertIn("Institution sign-in required: transactions held for 1 account(s), the rest synced.",
+                      result.warnings)
+        self.assertEqual({r["description"] for r in self.snap("2026-12").rows}, {"Coffee"})
+        cover = dict(self.db.execute("SELECT a.nickname, c.end_at FROM transaction_coverage c JOIN accounts a ON a.id=c.account_id"))
+        self.assertEqual(cover, {"Bank": NOW})
+        self.assertEqual(self.db.execute("SELECT count(*) FROM transaction_holds").fetchone()[0], 1)
+        log = (self.path.with_name("sync-issues.log")).read_text()
+        self.assertIn("Transactions held: Institution sign-in required", log)
+        # Next day: the held account doesn't drag the window back to its initial lookback.
+        n = len(self.calls)
+        self.assertEqual(self.sync(now=NOW + DAY).windows, 1)
+        self.assertEqual(self.calls[n][0], NOW - OVERLAP)
+        # Connection restored: the hold clears, and the following run backfills it.
+        self.alter = lambda data: data | {"connections": data["connections"] + [dict(conn_id="down-connection")]}
+        self.sync(now=NOW + 2 * DAY)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM transaction_holds").fetchone()[0], 0)
+        self.assertTrue(self.sync(now=NOW + 3 * DAY).caught_up)
+        self.assertIn("Stale fee", {r["description"] for r in self.snap("2026-12").rows})
+
+    def test_missing_account_without_connection_error_still_holds_window(self):
+        self.account("Bank")
+        self.alter = lambda data: data | {"accounts": []}
+        with self.assertRaisesRegex(Problem, "linked account was missing"):
+            self.sync()
+
     def test_history_partial_missing_restart_and_incremental_overlap(self):
         self.account("Bank")
         self.account("Card", "Credit card")

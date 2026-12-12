@@ -17,7 +17,7 @@ import time
 from urllib.parse import urlencode
 
 from bridge import Bridge, Problem, unique_fields
-from bulk import daily_guard_problem, fingerprint, text
+from bulk import daily_guard_problem, fingerprint, log_issues, text
 from tx_classifier import install_classifier
 from tx_owners import OWNERS, apply_owner
 from tx_categories import (INCOME, clean_merchant, add_category, canonical, install_categories, is_transfer_category,
@@ -60,6 +60,10 @@ def install_transactions(db):
         source TEXT PRIMARY KEY, account_id INTEGER NOT NULL, currency TEXT NOT NULL,
         start_at INTEGER NOT NULL, end_at INTEGER NOT NULL, revision INTEGER NOT NULL,
         CHECK(start_at < end_at))""")
+    # Linked accounts whose institution connection is down (e.g. sign-in required). Their coverage is
+    # frozen, the rest keep syncing, and the next window start ignores them until they come back.
+    db.execute("""CREATE TABLE IF NOT EXISTS transaction_holds (
+        source TEXT PRIMARY KEY, reason TEXT NOT NULL, since INTEGER NOT NULL)""")
     db.execute("""CREATE TABLE IF NOT EXISTS transaction_merchant_rules (
         account_id INTEGER NOT NULL, source TEXT NOT NULL, currency TEXT NOT NULL,
         merchant TEXT NOT NULL, category TEXT NOT NULL,
@@ -164,6 +168,10 @@ _ERRORS = {"con.auth": "Institution sign-in required", "act.failed": "Account lo
            "gen.api": "Provider API issue"}
 
 
+# Errors tied to one institution connection: hold that connection's accounts, sync the rest.
+_PER_CONNECTION = ("con.auth", "act.failed", "act.missingdata")
+
+
 _QUOTA_RE = re.compile(r"\b(?:quota|rate[\s-]*limit|too many requests|requests?\s+per\s+day|daily\s+limit)\b")
 _RANGE_RE = re.compile(r"\b(?:date\s+range|start-?date|end-?date|days?|window)\b")
 
@@ -186,11 +194,16 @@ def _unpack(provider, data, links, start, end, include_pending):
             for k in ("connections", "accounts", "errlist")) or len(data["accounts"]) > 200:
         raise Problem("Invalid v2 transaction AccountSet; window held.")
     soft_warnings = []
+    blocked = []  # (conn_id, account_id or None, reason): one institution down holds only its own accounts
     if data["errlist"] or data.get("errors", []) != []:
         hard_reasons = set()
         for e in data["errlist"]:
             code = e.get("code") if isinstance(e, dict) else None
-            if code == "gen.api":
+            cid = e.get("conn_id") if isinstance(e, dict) else None
+            aid = e.get("account_id") if isinstance(e, dict) else None
+            if code in _PER_CONNECTION and isinstance(cid, str) and cid:
+                blocked.append((cid, aid if isinstance(aid, str) and aid else None, _ERRORS[code]))
+            elif code == "gen.api":
                 reason = _api_reason(e)
                 if reason == "Approaching SimpleFIN daily request limit" and data["accounts"]:
                     soft_warnings.append(reason)
@@ -202,7 +215,7 @@ def _unpack(provider, data, links, start, end, include_pending):
             hard_reasons.add("Provider warning or quota issue")
         if hard_reasons:
             raise Problem("; ".join(sorted(hard_reasons)) + "; window held.")
-    seen, found, rows = set(), set(), []
+    seen, found, rows, held = set(), set(), [], {}
     try:
         connections = set()
         for c in data["connections"]:
@@ -217,6 +230,10 @@ def _unpack(provider, data, links, start, end, include_pending):
                 raise ValueError()
             seen.add(source)
             if source not in links:
+                continue
+            reason = next((r for c, k, r in blocked if c == cid and k in (None, aid)), None)
+            if reason:
+                held[source] = reason
                 continue
             account, currency = links[source]
             if a.get("currency") != currency or not CURRENCY.fullmatch(currency):
@@ -259,12 +276,25 @@ def _unpack(provider, data, links, start, end, include_pending):
                              int(pending), int(pending)))
     except (KeyError, TypeError, ValueError, OverflowError, OSError):
         raise Problem("Malformed or duplicate transaction data; window held.") from None
-    if found != links.keys():
-        raise Problem("A linked account was missing; window held. Check the configured Bridge connection.")
-    return rows, sorted(set(soft_warnings))
+    missing = links.keys() - found - held.keys()
+    if missing:
+        # A down connection may omit its accounts entirely; the fingerprint can't name the connection,
+        # so a missing account is only excused while the Bridge reports a per-connection problem.
+        if not blocked:
+            raise Problem("A linked account was missing; window held. Check the configured Bridge connection.")
+        reasons = {r for _, _, r in blocked}
+        held.update({s: reasons.pop() if len(reasons) == 1 else "Provider error" for s in missing})
+    return rows, sorted(set(soft_warnings)), held
 
 
-def _apply(db, rows, links, coverage, start, end, final):
+def _holds(db):
+    return {s: r for s, r in db.execute("SELECT source, reason FROM transaction_holds")}
+
+
+def _apply(db, rows, links, coverage, start, end, final, held=None, was_held=()):
+    """`held`: sources held in this window. `was_held`: held when the run began; their coverage stays put
+    this run (the window started after their gap), and the next run backfills them from their own coverage."""
+    held = held or {}
     with db:
         db.execute("BEGIN IMMEDIATE")
         if _links(db) != links or _coverage(db) != coverage:
@@ -274,7 +304,7 @@ def _apply(db, rows, links, coverage, start, end, final):
             # rows even if pending was not requested, without losing manual edits.
             db.executemany("""UPDATE account_transactions SET pending_active=0
                 WHERE account_id=? AND source=? AND pending_active=1""",
-                           ((account, source) for source, (account, _) in links.items()))
+                           ((account, source) for source, (account, _) in links.items() if source not in held))
         rules = {(account, source, currency, merchant): category
                  for account, source, currency, merchant, category in db.execute(
                      "SELECT account_id, source, currency, merchant, category FROM transaction_merchant_rules")}
@@ -289,7 +319,12 @@ def _apply(db, rows, links, coverage, start, end, final):
                               THEN excluded.category ELSE account_transactions.category END
             WHERE account_transactions.pending=1 OR excluded.pending=0""",
                        ((*row, rules.get((row[0], row[2], row[6], row[9]), "")) for row in rows))
+        db.executemany("""INSERT INTO transaction_holds VALUES (?,?,?) ON CONFLICT(source)
+            DO UPDATE SET reason=excluded.reason""", ((s, r, end) for s, r in held.items()))
+        db.executemany("DELETE FROM transaction_holds WHERE source=?", ((s,) for s in links if s not in held))
         for source, (account, currency) in links.items():
+            if source in held or source in was_held:
+                continue  # frozen: never claim coverage the provider didn't deliver
             previous = coverage.get(source)
             lo, hi, rev = start, end, 1
             if previous and previous[:2] == (account, currency):
@@ -332,24 +367,35 @@ def sync_transactions(batch, *, include_pending=False, now=None):
         end = int(time.time()) if now is None else now
         today = utc_date(end)
         initial = _midnight(today - timedelta(days=INITIAL_LOOKBACK // DAY))
+        holds = _holds(db)
+        # Accounts held last run (connection down) don't drag every window back to their stale coverage.
+        # When one comes back, its hold clears and the following run backfills from its own coverage.
+        active = {s: link for s, link in links.items() if s not in holds} or links
         start = min(max(1, c[2], c[3] - OVERLAP)
                     if (c := coverage.get(s)) and c[:2] == link else initial
-                    for s, link in links.items())
+                    for s, link in active.items())
         if start >= end:
             raise Problem("Local clock precedes saved transaction coverage; check the clock.")
-        done, warnings = 0, []
+        done, warnings, held = 0, [], {}
         while start < end and done < 5:
             stop = min(start + PAGE, end)
             final = stop == end
             _reserve(db)
-            rows, soft = _unpack(provider, _fetch(provider, start, stop, final and include_pending),
-                                 links, start, stop, final and include_pending)
-            _apply(db, rows, links, coverage, start, stop, final)
+            rows, soft, held = _unpack(provider, _fetch(provider, start, stop, final and include_pending),
+                                       links, start, stop, final and include_pending)
+            _apply(db, rows, links, coverage, start, stop, final, held, holds.keys() if active is not links else ())
             coverage = _coverage(db)
             start, done = (stop if final else stop - OVERLAP), done + 1
             if soft:
                 warnings.extend(soft)
                 break  # Stop paging immediately when Bridge warns about daily quota.
+        if held:
+            by_reason = defaultdict(list)
+            for s, r in held.items():
+                by_reason[r].append(links[s][0])
+            warnings.extend(f"{r}: transactions held for {len(a)} account(s), the rest synced."
+                            for r, a in sorted(by_reason.items()))
+            log_issues(batch.path, [(links[s][0], f"Transactions held: {r}") for s, r in sorted(held.items())])
         return SyncResult(done, start == end, tuple(dict.fromkeys(warnings)))
 
 
