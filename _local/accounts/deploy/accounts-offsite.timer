@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily offsite copy of the encrypted backups (after the midnight backup)
+
+[Timer]
+OnCalendar=*-*-* 01:30
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

@@ -5,13 +5,13 @@
     python3 pi_health.py check      # silent unless a problem STARTS (pings), persists 24 h (pings again) or ENDS (no ping)
 
 Only numbers and fixed phrases are posted: uptime, load, temperature, disk and memory use, which of OUR services
-and timers are healthy, ages of the newest backup and last good sync, SimpleFIN requests used. Never balances,
+and timers are healthy, ages of the newest backup, offsite copy and last good sync, SimpleFIN requests used. Never balances,
 account or institution names, or amounts. Nothing is posted when notify.env is absent. Always exits 0: a missing
 Discord must not turn a health check into a failing unit (the unit's journal says what happened).
 """
 import argparse
 from contextlib import closing
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -32,6 +32,8 @@ from sync_status import STALE_AFTER, ago, last_ok
 
 DB = Path.home() / ".local/share/planner-accounts/accounts.sqlite3"
 STATE = Path.home() / ".local/share/planner-accounts/health-state.json"
+OFFSITE_KEY = Path.home() / ".config/planner-accounts/b2.env"            # present = offsite copy is on (deploy/offsite_b2.py)
+OFFSITE_LOG = Path.home() / ".local/state/planner-accounts/offsite-b2.tsv"  # one line per uploaded archive
 UNITS = ("accounts-dashboard.service", "accounts-sync.timer", "accounts-backup.timer")
 OURS = re.compile(r"accounts-[a-z-]+\.(?:service|timer)")
 DISK_LIMIT, MEM_LIMIT, TEMP_LIMIT = 80, 90, 80      # percent, percent, degrees C
@@ -87,6 +89,19 @@ def newest_backup(directory):
     return time.time() - newest.stat().st_mtime, newest.stat().st_size
 
 
+def offsite_age(key=OFFSITE_KEY, log=OFFSITE_LOG, *, clock=time.time):
+    """(on, age_seconds) of the newest B2 upload. Off when there is no key file; age None when nothing uploaded yet."""
+    if not Path(key).exists():
+        return False, None
+    try:
+        lines = [line.split("\t") for line in Path(log).read_text().splitlines() if line.strip()]
+        stamps = [datetime.strptime(p[3], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+                  for p in lines if len(p) >= 4]
+    except (OSError, ValueError):
+        return True, None
+    return True, (clock() - max(stamps)) if stamps else None
+
+
 def probe(db=DB, backup_dir=None, *, clock=time.time):
     """Everything the digest and the check need, as plain numbers and states."""
     facts = {"now": clock()}
@@ -111,6 +126,7 @@ def probe(db=DB, backup_dir=None, *, clock=time.time):
     facts["backup_age"], facts["backup_bytes"] = newest_backup(folder)
     facts["backup_checks"] = backup_check.check(folder, os.environ.get("ACCOUNTS_BACKUP_RECIPIENT", "").upper() or None,
                                                 require_drive=os.environ.get("ACCOUNTS_BACKUP_REQUIRE_DRIVE") == "1")
+    facts["offsite_on"], facts["offsite_age"] = offsite_age(clock=clock)
     stamp = backup_status.last_rehearsal(db)
     facts["rehearsal_age"] = None if stamp is None else facts["now"] - stamp
     last = last_ok(db)
@@ -148,6 +164,11 @@ def problems(f):
         found["backup"] = "No backup archive found"
     elif f["backup_age"] > STALE_AFTER:
         found["backup"] = f"Newest backup is {ago(f['backup_age'])}"
+    if f.get("offsite_on"):
+        if f.get("offsite_age") is None:
+            found["offsite"] = "No offsite copy uploaded yet"
+        elif f["offsite_age"] > STALE_AFTER:
+            found["offsite"] = f"Newest offsite copy is {ago(f['offsite_age'])}"
     found.update(f.get("backup_checks") or {})
     if f.get("failed"):
         found["units"] = "Failed services: " + ", ".join(f["failed"])
@@ -181,7 +202,10 @@ def digest_text(f):
               else f"{ago(f['backup_age'])} ({max(1, round(f['backup_bytes'] / 1024))} KB)")
     sync = "never" if f.get("sync_age") is None else ago(f["sync_age"])
     used = f" · requests {f['requests']}/24" if f.get("requests") is not None else ""
-    lines.append(f"• 🗄️ newest backup {backup} · 🔄 last sync {sync}{used}")
+    offsite = ""
+    if f.get("offsite_on"):
+        offsite = " · ☁️ offsite " + ("none yet" if f.get("offsite_age") is None else ago(f["offsite_age"]))
+    lines.append(f"• 🗄️ newest backup {backup}{offsite} · 🔄 last sync {sync}{used}")
     age = f.get("rehearsal_age")
     if age is None:
         lines.append("• 🧪 restore never rehearsed: do one soon")

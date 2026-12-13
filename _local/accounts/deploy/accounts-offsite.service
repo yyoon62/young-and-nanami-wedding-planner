@@ -1,0 +1,11 @@
+[Unit]
+Description=Copy new encrypted backups to Backblaze B2 (offsite, runbook 4b)
+After=accounts-backup.service network-online.target
+
+[Service]
+Type=oneshot
+# System python, stdlib only. The key is in ~/.config/planner-accounts/b2.env (0600, upload-only, one bucket).
+ExecStart=/usr/bin/python3 -I %h/planner/_local/accounts/deploy/offsite_b2.py
+UMask=0077
+NoNewPrivileges=yes
+TimeoutStartSec=15min
