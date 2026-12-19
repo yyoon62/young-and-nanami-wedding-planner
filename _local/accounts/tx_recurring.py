@@ -163,8 +163,8 @@ def find_series(rows):
     return found
 
 
-def load_series(db):
-    """Every series in the visible, non-excluded accounts (all owners: a series is a property of the merchant)."""
+def spending_rows(db):
+    """Every posted charge in the visible, non-excluded accounts (transfers left out): what series are found in."""
     cursor = db.execute("""SELECT t.row_id, t.account_id, t.source, t.currency, t.merchant, t.description,
             t.posted_date, t.amount, t.category, t.category_manual
         FROM account_transactions t JOIN accounts a ON a.id=t.account_id
@@ -174,7 +174,29 @@ def load_series(db):
     columns = [c[0] for c in cursor.description]
     rows = [dict(zip(columns, r)) for r in cursor]
     # A row you marked as a transfer category by hand is not a charge.
-    return find_series([r for r in rows if not (r["category_manual"] and is_transfer_category(r["category"]))])
+    return [r for r in rows if not (r["category_manual"] and is_transfer_category(r["category"]))]
+
+
+def load_series(db):
+    """Every series in the visible, non-excluded accounts (all owners: a series is a property of the merchant)."""
+    return find_series(spending_rows(db))
+
+
+def charges_by_key(rows):
+    """{series key: [(date, amount, row_id)] oldest first}: every charge at that merchant, in the pattern or not."""
+    groups = {}
+    for r in rows:
+        key = clean_merchant(r["merchant"]) or clean_merchant(r["description"])
+        try:
+            amount = -Decimal(r["amount"])
+            if key and r["posted_date"] and amount > 0:
+                groups.setdefault((r["account_id"], r["source"], r["currency"], key), []).append(
+                    (date.fromisoformat(r["posted_date"][:10]), amount, r["row_id"]))
+        except (InvalidOperation, TypeError, ValueError):
+            continue
+    for charges in groups.values():
+        charges.sort(key=lambda c: (c[0], c[2]))
+    return groups
 
 
 class Recurring:
@@ -250,11 +272,52 @@ _KNOWN = tuple((re.compile(pattern), name) for pattern, name in KNOWN)
 NAME_MAX, NOTE_MAX = 40, 120
 KINDS = ("auto", "sub", "other")
 
+# The Subscriptions tab's own categories (not the transaction categories): what the money buys. Order = display order.
+GROUPS = (
+    ("Streaming", "🎬"), ("Music & audio", "🎧"), ("Cloud & storage", "☁️"), ("Software & AI", "💻"),
+    ("News & reading", "📰"), ("Fitness & wellness", "🏋️"), ("Gaming", "🎮"), ("Phone & internet", "📱"),
+    ("Shopping & delivery", "📦"), ("Housing & utilities", "🏠"), ("Insurance", "🛡️"), ("Other", "🔁"),
+)
+GROUP_EMOJI = dict(GROUPS)
+KNOWN_GROUP = {
+    "Netflix": "Streaming", "Hulu": "Streaming", "Disney+": "Streaming", "Max": "Streaming", "Peacock": "Streaming",
+    "Paramount+": "Streaming", "YouTube Premium": "Streaming", "Apple TV+": "Streaming", "Prime Video": "Streaming",
+    "Crunchyroll": "Streaming", "Spotify": "Music & audio", "Apple Music": "Music & audio", "Audible": "Music & audio",
+    "iCloud+": "Cloud & storage", "Apple (App Store / iCloud)": "Cloud & storage", "Google One": "Cloud & storage",
+    "Dropbox": "Cloud & storage", "Google Play": "Software & AI", "ChatGPT": "Software & AI", "Claude": "Software & AI",
+    "GitHub": "Software & AI", "Adobe": "Software & AI", "Microsoft": "Software & AI", "1Password": "Software & AI",
+    "Notion": "Software & AI", "Zoom": "Software & AI", "Duolingo": "Software & AI", "LinkedIn": "Software & AI",
+    "Kindle Unlimited": "News & reading", "New York Times": "News & reading", "Wall Street Journal": "News & reading",
+    "Washington Post": "News & reading", "The Economist": "News & reading", "Substack": "News & reading",
+    "Patreon": "News & reading", "Headspace": "Fitness & wellness", "Calm": "Fitness & wellness",
+    "Peloton": "Fitness & wellness", "Strava": "Fitness & wellness", "ClassPass": "Fitness & wellness",
+    "Equinox": "Fitness & wellness", "Planet Fitness": "Fitness & wellness", "PlayStation Plus": "Gaming",
+    "Nintendo": "Gaming", "Steam": "Gaming", "T-Mobile": "Phone & internet", "Verizon": "Phone & internet",
+    "AT&T": "Phone & internet", "Mint Mobile": "Phone & internet", "Google Fi": "Phone & internet",
+    "Spectrum": "Phone & internet", "Xfinity": "Phone & internet", "Amazon Prime": "Shopping & delivery",
+    "Uber One": "Shopping & delivery", "DoorDash": "Shopping & delivery", "Instacart+": "Shopping & delivery",
+    "Costco membership": "Shopping & delivery", "Walmart+": "Shopping & delivery",
+}
+# A few services get their own emoji; everything else shows its category's.
+SERVICE_EMOJI = {"Netflix": "🍿", "Spotify": "🎵", "Apple Music": "🎵", "YouTube Premium": "▶️", "iCloud+": "☁️",
+                 "Amazon Prime": "📦", "Audible": "🎧", "ChatGPT": "🤖", "Claude": "🤖", "GitHub": "🐙",
+                 "PlayStation Plus": "🎮", "Nintendo": "🕹️", "Peloton": "🚴", "Duolingo": "🦉", "Uber One": "🚗",
+                 "DoorDash": "🥡", "Costco membership": "🛒", "New York Times": "🗞️", "Dropbox": "📦"}
+# Transaction category -> group, for charges that are not a well-known service (rent, insurance, a phone bill…).
+CATEGORY_GROUP = {"housing": "Housing & utilities", "utilities": "Housing & utilities", "insurance": "Insurance",
+                  "health": "Fitness & wellness", "personal care": "Fitness & wellness", "entertainment": "Streaming",
+                  "education": "Software & AI"}
+
 
 def known_name(text):
     """A well-known service's name for a description, or ''."""
     folded = unicodedata.normalize("NFKC", text or "").casefold()
     return next((name for pattern, name in _KNOWN if pattern.search(folded)), "")
+
+
+def guess_group(name, category=""):
+    """Your category for a charge before you pick one: its known service's, else from its transaction category."""
+    return KNOWN_GROUP.get(name) or CATEGORY_GROUP.get((category or "").casefold(), "Other")
 
 
 def guessed_name(series):
@@ -269,17 +332,19 @@ def install(db):
         amount TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
         kind TEXT NOT NULL DEFAULT 'auto' CHECK(kind IN ('auto','sub','other')),
         PRIMARY KEY(account_id, source, currency, clean_key, amount))""")
+    if "grp" not in {r[1] for r in db.execute("PRAGMA table_info(subscription_labels)")}:
+        db.execute("ALTER TABLE subscription_labels ADD COLUMN grp TEXT NOT NULL DEFAULT ''")
 
 
 def load_labels(db):
-    """{(account, source, currency, key): [(Decimal amount, name, note, kind)]}; empty before install."""
+    """{(account, source, currency, key): [(Decimal amount, name, note, kind, group)]}; empty before install."""
     found = {}
     try:
-        cursor = db.execute("SELECT account_id, source, currency, clean_key, amount, name, note, kind FROM subscription_labels")
+        cursor = db.execute("SELECT account_id, source, currency, clean_key, amount, name, note, kind, grp FROM subscription_labels")
     except sqlite3.OperationalError:
         return found
-    for account, source, currency, key, amount, name, note, kind in cursor:
-        found.setdefault((account, source, currency, key), []).append((Decimal(amount), name, note, kind))
+    for account, source, currency, key, amount, name, note, kind, group in cursor:
+        found.setdefault((account, source, currency, key), []).append((Decimal(amount), name, note, kind, group))
     return found
 
 
@@ -302,15 +367,16 @@ def clean_text(value, limit):
     return value
 
 
-def save_label(db, series, *, name, note, kind):
+def save_label(db, series, *, name, note, kind, group=""):
     """Store your label at the series' current price (older labels of the same series are replaced)."""
-    if kind not in KINDS:
+    if kind not in KINDS or (group and group not in GROUP_EMOJI):
         raise ValueError("kind")
     name, note = clean_text(name, NAME_MAX), clean_text(note, NOTE_MAX)
     account, source, currency, key = series.key
     amounts = sorted({str(a) for _d, a, _r in series.rows})
     db.execute(f"""DELETE FROM subscription_labels WHERE account_id=? AND source=? AND currency=? AND clean_key=?
                    AND amount IN ({",".join("?" * len(amounts))})""", (account, source, currency, key, *amounts))
-    if name or note or kind != "auto":
-        db.execute("""INSERT INTO subscription_labels (account_id, source, currency, clean_key, amount, name, note, kind)
-                      VALUES (?,?,?,?,?,?,?,?)""", (account, source, currency, key, str(series.amount), name, note, kind))
+    if name or note or group or kind != "auto":
+        db.execute("""INSERT INTO subscription_labels (account_id, source, currency, clean_key, amount, name, note, kind, grp)
+                      VALUES (?,?,?,?,?,?,?,?,?)""",
+                   (account, source, currency, key, str(series.amount), name, note, kind, group))
