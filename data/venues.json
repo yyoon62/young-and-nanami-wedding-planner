@@ -1463,5 +1463,247 @@
       }
     ],
     "photos": []
+  },
+  {
+    "slug": "wilderstein",
+    "name": "Wilderstein",
+    "location": "Rhinebeck, NY",
+    "area": "NYC",
+    "sub": "Hudson Valley",
+    "type": "Victorian estate, lawn over the Hudson",
+    "setting": "Outdoor (tent)",
+    "scene": "Estate",
+    "feeFrom": 4,
+    "siteFee": "$4k for 51-100 guests (ceremony, reception, photos)",
+    "estimate": "$55-90k",
+    "note": "Reception lawn looks over the Hudson and Esopus lighthouse. Tent, caterer and rentals extra. ~2h from NYC (Amtrak to Rhinecliff). Photos coming soon.",
+    "links": [
+      {
+        "label": "Official",
+        "url": "https://wilderstein.org/weddings/"
+      }
+    ],
+    "photos": []
+  },
+  {
+    "slug": "locustgrove",
+    "name": "Locust Grove Estate",
+    "location": "Poughkeepsie, NY",
+    "area": "NYC",
+    "sub": "Hudson Valley",
+    "type": "Historic estate and nature preserve",
+    "setting": "Hybrid",
+    "scene": "Estate",
+    "feeFrom": 3,
+    "siteFee": "$3k off-peak, ~$5-5.5k peak; tables and chairs included",
+    "estimate": "$50-80k",
+    "note": "Bring your own caterer. Metro-North goes direct to Poughkeepsie (~1h45). Prices from listings, confirm. Photos coming soon.",
+    "links": [
+      {
+        "label": "Official",
+        "url": "https://lgny.org/rentals"
+      },
+      {
+        "label": "Zola",
+        "url": "https://zola.com/wedding-vendors/wedding-venues/locust-grove-estate"
+      }
+    ],
+    "photos": []
+  },
+  {
+    "slug": "rusticridge",
+    "name": "Rustic Ridge View Farm",
+    "location": "Kerhonkson, NY",
+    "area": "NYC",
+    "sub": "Hudson Valley",
+    "type": "Farm with Shawangunk ridge views",
+    "setting": "Hybrid",
+    "scene": "Countryside",
+    "feeFrom": 5.8,
+    "siteFee": "$5,800 under 175 guests (Fri noon to Sun noon)",
+    "estimate": "$50-85k",
+    "note": "Bring your own caterer; whole weekend on the farm. ~2h from NYC.",
+    "links": [
+      {
+        "label": "Here Comes The Guide",
+        "url": "https://www.herecomestheguide.com/wedding-venues/new-york/rustic-ridge-view-farm"
+      }
+    ],
+    "photos": [
+      "photos/rusticridge/01.jpg",
+      "photos/rusticridge/02.jpg",
+      "photos/rusticridge/03.jpg",
+      "photos/rusticridge/04.jpg",
+      "photos/rusticridge/05.jpg",
+      "photos/rusticridge/06.jpg"
+    ]
+  },
+  {
+    "slug": "brotherhood",
+    "name": "Brotherhood Winery",
+    "location": "Washingtonville, NY",
+    "area": "NYC",
+    "sub": "Hudson Valley",
+    "type": "Historic winery, salon and cobblestone patio",
+    "setting": "Hybrid",
+    "scene": "Vineyard",
+    "feeFrom": 4.5,
+    "siteFee": "$4.5-8.5k by day and season; caterer from their list",
+    "estimate": "$50-85k",
+    "note": "America's oldest winery. Bar in-house. Closest of the Hudson Valley picks (~1h15).",
+    "links": [
+      {
+        "label": "Here Comes The Guide",
+        "url": "https://www.herecomestheguide.com/wedding-venues/new-york/brotherhood-winery"
+      }
+    ],
+    "photos": [
+      "photos/brotherhood/01.jpg",
+      "photos/brotherhood/02.jpg",
+      "photos/brotherhood/03.jpg",
+      "photos/brotherhood/04.jpg",
+      "photos/brotherhood/05.jpg",
+      "photos/brotherhood/06.jpg"
+    ]
+  },
+  {
+    "slug": "beaverkill",
+    "name": "Beaverkill Valley Inn",
+    "location": "Lew Beach, NY",
+    "area": "NYC",
+    "sub": "Catskills",
+    "type": "Riverside country inn, exclusive weekend",
+    "setting": "Hybrid",
+    "scene": "Countryside",
+    "feeFrom": 7.5,
+    "siteFee": "$7.5k Fri-Sun buyout incl. 19 rooms; food $145-155/guest",
+    "estimate": "$45-75k",
+    "note": "Whole inn for the weekend, so family can stay on site. Up to ~90 guests. ~2h45 from NYC.",
+    "links": [
+      {
+        "label": "Here Comes The Guide",
+        "url": "https://www.herecomestheguide.com/wedding-venues/new-york/beaverkill-valley-inn"
+      }
+    ],
+    "photos": [
+      "photos/beaverkill/01.jpg",
+      "photos/beaverkill/02.jpg",
+      "photos/beaverkill/03.jpg",
+      "photos/beaverkill/04.jpg",
+      "photos/beaverkill/05.jpg",
+      "photos/beaverkill/06.jpg"
+    ]
+  },
+  {
+    "slug": "eldred",
+    "name": "The Eldred Preserve",
+    "location": "Eldred, NY",
+    "area": "NYC",
+    "sub": "Catskills",
+    "type": "Lakes and forest preserve",
+    "setting": "Hybrid",
+    "scene": "Countryside",
+    "feeFrom": 4,
+    "siteFee": "$50-80/guest venue ($80 Sat Jun-Oct); dinner $60-115 + bar $75-90/guest",
+    "estimate": "$40-70k",
+    "note": "Lowest cost of this group. Outdoor ceremony $750. Up to 100 guests. ~2h from NYC.",
+    "links": [
+      {
+        "label": "Here Comes The Guide",
+        "url": "https://www.herecomestheguide.com/wedding-venues/new-york/the-eldred-preserve"
+      }
+    ],
+    "photos": [
+      "photos/eldred/01.jpg",
+      "photos/eldred/02.jpg",
+      "photos/eldred/03.jpg",
+      "photos/eldred/04.jpg",
+      "photos/eldred/05.jpg",
+      "photos/eldred/06.jpg"
+    ]
+  },
+  {
+    "slug": "windham",
+    "name": "Windham Mountain Club",
+    "location": "Windham, NY",
+    "area": "NYC",
+    "sub": "Catskills",
+    "type": "Mountain resort, slope-side views",
+    "setting": "Hybrid",
+    "scene": "Resort",
+    "feeFrom": 5,
+    "siteFee": "$5k+ rental + $3k+ ceremony; packages $165+/guest; 23% gratuity + tax",
+    "estimate": "$55-85k",
+    "note": "Big mountain views; hotels nearby. ~2h30 from NYC.",
+    "links": [
+      {
+        "label": "Here Comes The Guide",
+        "url": "https://www.herecomestheguide.com/wedding-venues/new-york/windham-mountain-club"
+      }
+    ],
+    "photos": [
+      "photos/windham/01.jpg",
+      "photos/windham/02.jpg",
+      "photos/windham/03.jpg",
+      "photos/windham/04.jpg",
+      "photos/windham/05.jpg",
+      "photos/windham/06.jpg"
+    ]
+  },
+  {
+    "slug": "spillian",
+    "name": "Spillian",
+    "location": "Fleischmanns, NY",
+    "area": "NYC",
+    "sub": "Catskills",
+    "type": "Mountain mansion, 2-night buyout",
+    "setting": "Hybrid",
+    "scene": "Estate",
+    "feeFrom": 14.95,
+    "siteFee": "$14.95k 2 nights May-Oct; food + bar $169-189/guest + 20% service + tax",
+    "estimate": "$60-90k",
+    "note": "Weekend-long party in the mountains; up to 125 guests. ~2h45 from NYC.",
+    "links": [
+      {
+        "label": "Here Comes The Guide",
+        "url": "https://www.herecomestheguide.com/wedding-venues/new-york/spillian-a-place-to-revel"
+      }
+    ],
+    "photos": [
+      "photos/spillian/01.jpg",
+      "photos/spillian/02.jpg",
+      "photos/spillian/03.jpg",
+      "photos/spillian/04.jpg",
+      "photos/spillian/05.jpg",
+      "photos/spillian/06.jpg"
+    ]
+  },
+  {
+    "slug": "westsettlement",
+    "name": "The Inn at West Settlement",
+    "location": "Roxbury, NY",
+    "area": "NYC",
+    "sub": "Catskills",
+    "type": "Farm inn, weekend buyout",
+    "setting": "Hybrid",
+    "scene": "Countryside",
+    "feeFrom": 16.5,
+    "siteFee": "$19.5k Sep-Oct weekend ($16.5k May); catering ~$110/guest",
+    "estimate": "$65-95k",
+    "note": "Fri-Sun, up to 150 guests; $900 coordination required. ~3h from NYC.",
+    "links": [
+      {
+        "label": "Here Comes The Guide",
+        "url": "https://www.herecomestheguide.com/wedding-venues/new-york/the-inn-at-west-settlement"
+      }
+    ],
+    "photos": [
+      "photos/westsettlement/01.jpg",
+      "photos/westsettlement/02.jpg",
+      "photos/westsettlement/03.jpg",
+      "photos/westsettlement/04.jpg",
+      "photos/westsettlement/05.jpg",
+      "photos/westsettlement/06.jpg"
+    ]
   }
 ]

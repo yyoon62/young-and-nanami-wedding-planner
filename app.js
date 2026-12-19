@@ -17,7 +17,7 @@
   var requests = load(LS_REQ, []); // [{id, person, name, url, note, status, created}]
   var FILTERS = ["all", "Boston", "NYC", "Hawaii", "Japan", "both", "todo"];
   // NYC sub-areas: chips appear under NYC when it (or one of these) is selected
-  var SUBS = { li: "Long Island", brooklyn: "Brooklyn", queens: "Queens", bronx: "Bronx", westchester: "Westchester", hudson: "Hudson Valley" };
+  var SUBS = { li: "Long Island", brooklyn: "Brooklyn", queens: "Queens", bronx: "Bronx", westchester: "Westchester", hudson: "Hudson Valley", catskills: "Catskills" };
   var SUB_KEYS = Object.keys(SUBS);
   var VOTES = ["love", "maybe", "pass"];
   var VLABEL = { love: "Love", maybe: "Maybe", pass: "Pass" };
