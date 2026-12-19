@@ -266,7 +266,7 @@ KNOWN = (
     (r"nintendo", "Nintendo"), (r"steam", "Steam"), (r"t-?mobile", "T-Mobile"), (r"verizon", "Verizon"),
     (r"\bat ?& ?t\b|\batt\b", "AT&T"), (r"mint ?mobile", "Mint Mobile"), (r"google ?fi\b", "Google Fi"),
     (r"spectrum", "Spectrum"), (r"xfinity|comcast", "Xfinity"), (r"zoom\.us|\bzoom\b", "Zoom"),
-    (r"linkedin", "LinkedIn"), (r"uber ?one", "Uber One"), (r"dashpass|doordash", "DoorDash"),
+    (r"linkedin", "LinkedIn"), (r"uber\W*one", "Uber One"), (r"dashpass|doordash", "DoorDash"),
     (r"instacart", "Instacart+"), (r"costco", "Costco membership"), (r"walmart\+|walmart plus", "Walmart+"),
 )
 _KNOWN = tuple((re.compile(pattern), name) for pattern, name in KNOWN)

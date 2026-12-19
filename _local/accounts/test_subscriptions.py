@@ -190,6 +190,9 @@ class Page(Base, unittest.TestCase):
         self.assertIn("<strong>$93.92</strong> paid since Jun 1, 2026", short)             # Hulu and most of Spotify drop out
         self.assertIn('aria-current="page">6M</a>', short)
 
+    def test_without_credits_there_is_no_credits_section(self):
+        self.assertNotIn("Credits back", self.html())
+
     def test_the_chart_is_stacked_by_category_with_a_legend(self):
         chart = self.chart("other=1")
         self.assertEqual(chart.count('<polygon class="stack-band'), 2 * len(re.findall(r"<li><span class=\"stack-key", chart)))
@@ -273,6 +276,54 @@ class Page(Base, unittest.TestCase):
         with self.assertRaises(ui.Problem) as caught:
             ui.render(self.db, "view=Nanami", token=TOKEN, allowed_views={"Young"}, today=TODAY)
         self.assertEqual(caught.exception.status, 403)
+
+
+class Credits(Base, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        self.put(("2026-08-14", "2026-09-14", "2026-10-14", "2026-11-14"), "-15.49", "NETFLIX.COM")
+        self.put(("2026-09-09", "2026-10-09", "2026-11-09"), "-6.99", "DISNEY PLUS")
+        self.put(("2026-09-21", "2026-10-21", "2026-11-21"), "-12.95", "WALMART PLUS")
+        self.put(("2026-09-08", "2026-10-08", "2026-11-08"), "-9.99", "UBER   *ONE MEMBERSHIP")
+        self.put(("2026-08-22", "2026-09-22", "2026-10-22", "2026-11-22"), "25.00", "Platinum Digital Entertainment Credit",
+                 account=self.nanami)
+        self.put(("2026-09-22", "2026-10-22", "2026-11-22"), "12.95", "Platinum Walmart+ Credit")
+        self.put(("2026-12-01",), "200.00", "Platinum Oura Ring Credit")             # not a subscription credit
+
+    def test_uber_one_is_recognised_from_its_statement_text(self):
+        html = self.html()
+        self.assertIn(">Uber One</a>", html)
+        self.assertIn('scope="colgroup">📦 Shopping &amp; delivery', html)
+
+    def test_the_credits_table_compares_each_credit_with_what_it_pays_for(self):
+        fold = self.html().split("🎁 Credits back</summary>", 1)[1].split("</details>", 1)[0]
+        self.assertNotIn("Oura", fold)
+        digital = fold.split("Digital entertainment credit", 1)[1].split("</tr>", 1)[0]
+        self.assertIn("$25.00", digital)                                   # the credit a month
+        self.assertIn("Netflix, Disney+", digital)
+        self.assertIn("$22.48", digital)                                   # what they cost a month
+        self.assertIn("✅ covered · $2.52/mo of credit left over", digital)
+        walmart = fold.split("Walmart+ credit", 1)[1].split("</tr>", 1)[0]
+        self.assertIn("✅ covered", walmart)
+        self.assertNotIn("left over", walmart)
+
+    def test_tiles_and_list_show_the_credit(self):
+        html = self.html()
+        tiles = html.split('<div class="stack-tiles">', 1)[1].split("</div></div>", 1)[0]
+        self.assertIn("$45.42", tiles)                                    # 15.49 + 6.99 + 12.95 + 9.99 a month
+        self.assertIn("≈ $9.99 after credits", tiles)                     # only Uber One is left to pay
+        self.assertIn("🎁 −$25.00/mo credit", html.split('scope="colgroup">🎬 Streaming', 1)[1].split("</th>", 1)[0])
+        self.assertIn("🎁 −$12.95/mo credit", self.card_html(html, "Walmart+"))
+
+    def test_a_credit_on_someone_elses_card_is_not_in_your_view(self):
+        self.assertNotIn("Digital entertainment credit", self.html("view=Young"))
+        self.assertIn("Digital entertainment credit", self.html("view=Nanami"))
+
+    def test_an_occasional_refund_is_spread_over_the_year(self):
+        self.put(("2026-09-20",), "12.00", "NETFLIX REFUND")
+        fold = self.html().split("🎁 Credits back</summary>", 1)[1].split("</details>", 1)[0]
+        self.assertIn("Netflix refund or credit", fold)
+        self.assertIn("$1.00", fold.split("Netflix refund or credit", 1)[1].split("</tr>", 1)[0])    # 12 / 12 months
 
 
 class Empty(Base, unittest.TestCase):
