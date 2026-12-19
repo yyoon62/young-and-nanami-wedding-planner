@@ -35,6 +35,11 @@ class MerchantDefaults(unittest.TestCase):
         self.assertEqual(resolve(row("NETFLIX.COM"), ({}, {}), {key: ("Shopping", "suggested", "")}, CANON),
                          ("Subscriptions", "default"))
 
+    def test_amazon_services_are_subscriptions_but_plain_amazon_is_shopping(self):
+        for raw, want in (("Amazon Prime*AB12", "Subscriptions"), ("AMAZON DOWNLOADS", "Subscriptions"),
+                          ("AMAZON.COM*XY9", "Shopping"), ("AMZN Mktp US", "Shopping")):
+            self.assertEqual(resolve(row(raw), ({}, {}), {}, CANON)[0], want, raw)
+
     def test_a_refund_credit_gets_the_same_category(self):
         self.assertEqual(resolve(row("AMAZON.COM", amount="25.00"), ({}, {}), {}, CANON), ("Shopping", "default"))
 
