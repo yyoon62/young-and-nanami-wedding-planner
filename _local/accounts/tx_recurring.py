@@ -78,12 +78,13 @@ class Series:
 
 def merchant_key(row):
     """The merchant a charge belongs to: its cleaned name. For a known service whose statement text drifts (a different
-    town or reference each month: 'walmart+ member walmart.com ar' / '... bentonville ar') only the first two words count,
-    so its charges still group into one series. Names of two words or fewer are never changed."""
+    town, reference or word each month: 'walmart+ member walmart.com ar' / '... bentonville ar') only the first word
+    counts, so its charges still group into one series (as Apple's already do: its key is just 'apple'). Names of one
+    word are never changed, and services whose price differs still split into separate series by amount."""
     key = clean_merchant(row["merchant"]) or clean_merchant(row["description"])
     words = key.split()
     known = known_name(key) or known_name(row["description"] or "")       # cleaning drops the + of Walmart+
-    return " ".join(words[:2]) if len(words) > 2 and known else key
+    return words[0] if len(words) > 1 and known else key
 
 
 def _close(a, b, drift):
