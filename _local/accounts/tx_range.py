@@ -125,14 +125,15 @@ class PeriodComparison:
     prev_total: dict | None = None      # {"credits", "spending"} of the previous period when it is fully covered
 
 
-def comparisons(db, span, view, *, household_matching, today, context=None, snapshot=None, show_pending=False):
+def comparisons(db, span, view, *, household_matching, today, context=None, snapshot=None, show_pending=False,
+                recurring=None):
     """{currency: PeriodComparison} for the period: current category spending, and the previous period of the
     same length when every linked account in the currency fetched all of it."""
     snap = snapshot or period_snapshot(db, span.start, span.end, view, household_matching=household_matching,
-                                       context=context)
+                                       context=context, recurring=recurring)
     before = previous_span(span)
     older = (period_snapshot(db, before.start, before.end, view, household_matching=household_matching,
-                             context=context) if before else None)
+                             context=context, recurring=recurring) if before else None)
     result = {}
     for currency, totals in snap.totals.items():
         accounts = scope_accounts(db, view, currency)

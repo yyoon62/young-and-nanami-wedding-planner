@@ -23,6 +23,7 @@ from tx_owners import OWNERS, apply_owner
 from tx_categories import (INCOME, clean_merchant, add_category, canonical, install_categories, is_transfer_category,
                            list_categories, load_cache, load_rules, resolve)
 from tx_transfers import card_issuer_terms
+from tx_recurring import Recurring, load_series, one_off_category
 
 
 DAY = 86400
@@ -531,14 +532,15 @@ def category_context(db):
     return load_rules(db), load_cache(db), {n.casefold(): n for n in list_categories(db)}
 
 
-def monthly_snapshot(db, month, view, *, show_pending=False, household_matching=False, context=None):
+def monthly_snapshot(db, month, view, *, show_pending=False, household_matching=False, context=None, recurring=None):
     """Caller owns a read snapshot and authorizes view/household_matching."""
     start, end = month_dates(month)
     return period_snapshot(db, start, end, view, show_pending=show_pending,
-                           household_matching=household_matching, context=context)
+                           household_matching=household_matching, context=context, recurring=recurring)
 
 
-def period_snapshot(db, start, end, view, *, show_pending=False, household_matching=False, context=None):
+def period_snapshot(db, start, end, view, *, show_pending=False, household_matching=False, context=None,
+                    recurring=None):
     """The same snapshot over any UTC date range [start, end) (end exclusive); a month is just one range (L26-14)."""
     if view not in VIEWS:
         raise ValueError("Unknown account view.")
@@ -555,12 +557,16 @@ def period_snapshot(db, start, end, view, *, show_pending=False, household_match
         (scope, scope, str(start - timedelta(days=6)), str(end + timedelta(days=6)),
          show_pending, str(start), str(end))))
     rules, cache, canon = context or category_context(db)
+    recurring = recurring or Recurring(load_series(db))
     issuers = card_issuer_terms(db)
     for r in rows:
         r["category_stored"] = r["category"]
         r["category"], r["category_source"] = resolve(r, rules, cache, canon, issuers)
         r["clean_key"] = clean_merchant(r["merchant"])
-        hit = cache.get(r["clean_key"]) if r["category_source"] == "suggested" else None
+        r["recurring"] = recurring.of(r)
+        # A merchant-level Subscriptions sticks only to charges in a recurring series; a one-off one shows as Shopping.
+        r["category"], r["one_off"] = one_off_category(r, r["category"], r["category_source"], canon)
+        hit = cache.get(r["clean_key"]) if r["category_source"] == "suggested" and not r["one_off"] else None
         r["emoji"] = hit[2] if hit else ""
     matched = _match_transfers(rows)
     # Suggestions never depend on the presence of a counterpart outside the
@@ -610,6 +616,8 @@ def period_snapshot(db, start, end, view, *, show_pending=False, household_match
                 bool(override) if override is not None
                 else is_transfer_category(r["category"]) or r["row_id"] in matched)
             r["suggested_transfer"] = r["row_id"] in suggested and not r["effective_transfer"]
+            if r["effective_transfer"]:
+                r["recurring"] = None          # a regular transfer or card payment is not a recurring charge
             r["refund"] = _is_refund(r)
             result.rows.append(r)
             if r["pending"]:
