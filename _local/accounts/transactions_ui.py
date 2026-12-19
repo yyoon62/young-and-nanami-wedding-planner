@@ -550,59 +550,6 @@ def _recurring_toggle(f):
             '🔁 Recurring</a></nav>')
 
 
-RECURRING_DAYS = 400        # a yearly charge needs a year and a bit of history to show up
-
-
-def _recurring_panel(db, f, today, allowed_views, context, recurring):
-    """Every recurring charge seen in the last ~13 months in this view: how often, the latest amount (and a price
-    change), the cost per month, and when the next one is due (or that it seems to have stopped)."""
-    snap = period_snapshot(db, today - timedelta(days=RECURRING_DAYS), today + timedelta(days=1), f["view"],
-                           household_matching="Household" in allowed_views, context=context, recurring=recurring)
-    seen = {}
-    for r in snap.rows:
-        s = r["recurring"]
-        if s and not r["pending"] and (not f["currency"] or r["currency"] == f["currency"]):
-            seen.setdefault(id(s), (s, r))
-    if not seen:
-        return ""
-    items = sorted(seen.values(), key=lambda sr: (not sr[0].active(today), -sr[0].monthly_cost, sr[0].name.casefold()))
-    per_month = {}
-    lines = []
-    for s, r in items:
-        active = s.active(today)
-        currency = r["currency"]
-        if active:
-            per_month[currency] = per_month.get(currency, Decimal(0)) + s.monthly_cost
-        change = ""
-        if s.price_change:
-            up = s.price_change > 0
-            change = (f' <span class="{"amt-out" if up else "amt-in"}" title="The charge before was '
-                      f'{escape(fmt(s.previous_amount, currency))}">{"▲" if up else "▼"} was '
-                      f'{escape(fmt(s.previous_amount, currency))}</span>')
-        when = (f'next ~{s.next_date.isoformat()}' if active
-                else f'<span title="No charge since {s.last_date.isoformat()}; it may have been cancelled">'
-                     f'stopped? last {s.last_date.isoformat()}</span>')
-        href = _location(dict(f, q=s.name[:100], rec="1", period="1y", month="", cat="", flow="", min="",
-                              **{"from": "", "to": ""}))
-        lines.append(
-            f'<tr class="{"" if active else "tx-recur-off"}"><th scope="row"><a href="{escape(href)}">'
-            f'{escape(default_emoji(r["category"]))} {escape(s.name)}</a>'
-            f'<span class="acct-sub">{escape(r["nickname"])} · {escape(r["category"] or "Uncategorized")}</span></th>'
-            f'<td>{escape(s.cadence)}</td>'
-            f'<td class="num">{escape(fmt(s.amount, currency))}{change}</td>'
-            f'<td class="num">{escape(fmt(s.monthly_cost, currency))}</td><td>{when}</td></tr>')
-    total = " + ".join(f"{fmt(v, c)}/mo" for c, v in sorted(per_month.items())) or "none active"
-    active_count = sum(1 for s, _r in items if s.active(today))
-    return (f'<details class="tx-recurring"><summary><h3>🔁 Recurring charges</h3> '
-            f'<span class="acct-sub">{active_count} active · about {escape(total)}</span></summary>'
-            '<p class="acct-sub">Found from your history: the same merchant and account, a similar amount, at a regular '
-            'gap (3 charges for weekly or monthly, 2 for yearly). Subscriptions only applies to these; a one-off charge '
-            'at a subscription merchant shows as Shopping.</p>'
-            '<div class="table-wrap"><table class="acct-table tx-table tx-compact"><thead><tr><th>Charge</th>'
-            '<th>How often</th><th class="num">Latest</th><th class="num">Per month</th><th>When</th></tr></thead><tbody>'
-            + "".join(lines) + '</tbody></table></div></details>')
-
-
 def render_transactions(db, query, *, token, allowed_views, can_sync=False, today=None,
                         open_row=None, open_pick=None, attempt=None, error=None, logo_dir=None):
     """Return fragment for parent page()/send(); read DB in a single parent snapshot."""
@@ -663,7 +610,6 @@ def render_transactions(db, query, *, token, allowed_views, can_sync=False, toda
     if not any(not r["pending"] for r in snap.rows) and totals:
         summary += '<p class="acct-sub">No posted transactions reported for this period in this view.</p>'
     summary += _cashflow(db, f, span, today, allowed_views, context, recurring)   # the trend the one-period card can't show
-    summary += _recurring_panel(db, f, today, allowed_views, context, recurring)
 
     rows = []
     q = f["q"].casefold().strip()
@@ -726,7 +672,9 @@ def render_transactions(db, query, *, token, allowed_views, can_sync=False, toda
                  f'<a href="{escape(_location(dict(f, flow="", currency="")))}">Clear filter</a></p>'
                  if f["flow"] else "")
     rec_chip = (f'<p class="filter-chip">Showing 🔁 recurring charges only · '
-                f'<a href="{escape(_location(dict(f, rec="")))}">Clear filter</a></p>' if f["rec"] == "1" else "")
+                f'<a href="{escape(_location(dict(f, rec="")))}">Clear filter</a> · '
+                f'<a href="/subscriptions{"" if f["view"] == "Household" else "?view=" + f["view"]}">See them on '
+                'Subscriptions</a></p>' if f["rec"] == "1" else "")
     review_chip = (f'<p class="filter-chip">Showing card payments to confirm only · '
                    f'<a href="{escape(_location(dict(f, review="", currency="")))}">Clear filter</a></p>'
                    if f["review"] == "1" else "")

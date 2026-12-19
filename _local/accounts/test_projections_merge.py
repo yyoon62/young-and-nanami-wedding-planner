@@ -149,7 +149,7 @@ class Chart(Base):
 class Routes(Base):
     """L29-4: no Projections tab; GET /projections is a validated permanent redirect."""
 
-    NAV = ["Accounts", "Transactions", "Buckets"]  # Statements / Federal preview removed from the nav
+    NAV = ["Accounts", "Transactions", "Subscriptions", "Buckets"]  # Statements / Federal preview removed from the nav
 
     def nav(self, html):
         nav = re.search(r'<nav class="sitenav"[^>]*>(.*?)</nav>', html, re.S)[1]

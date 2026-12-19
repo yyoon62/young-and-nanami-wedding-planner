@@ -23,7 +23,7 @@ from tx_owners import OWNERS, apply_owner
 from tx_categories import (INCOME, clean_merchant, add_category, canonical, install_categories, is_transfer_category,
                            list_categories, load_cache, load_rules, resolve)
 from tx_transfers import card_issuer_terms
-from tx_recurring import Recurring, load_series, one_off_category
+from tx_recurring import Recurring, install as install_recurring, load_series, one_off_category
 
 
 DAY = 86400
@@ -82,6 +82,7 @@ def install_transactions(db):
                       AND currency=? AND merchant=?""", (clean_merchant(merchant), account, source, currency, merchant))
     install_categories(db)
     install_classifier(db)
+    install_recurring(db)
     db.execute("""CREATE TRIGGER IF NOT EXISTS account_transactions_delete
         AFTER DELETE ON accounts BEGIN
             DELETE FROM account_transactions WHERE account_id=OLD.id;
