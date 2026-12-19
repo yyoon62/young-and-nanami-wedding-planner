@@ -10,7 +10,7 @@
   // A link like ?as=Nanami pre-selects who you are (handy for sending your partner a link).
   var asParam = new URLSearchParams(location.search).get("as");
   if (asParam && PEOPLE.indexOf(asParam) >= 0) { who = asParam; localStorage.setItem(LS_WHO, who); }
-  var view = "venues";      // venues | compare | requests
+  var view = "venues";      // venues | compare | board | requests
   var filter = "all";       // all | Boston | NYC | Hawaii | Japan | both | todo
   var sortMode = "default"; // compare sort: default | loved | cost
   var syncState = null;     // null = local only, true = synced, false = offline
@@ -797,6 +797,97 @@
     renderReqList();
   }
 
+  // ---------- leaderboard ----------
+  // Ranked list of venues with price, cost, location and style. Filters are not saved.
+  var board = { sort: "total", region: "us", setting: "any", scene: "any" };
+  var BOARD_SORTS = [["total", "Lowest total"], ["fee", "Lowest site fee"], ["loved", "Most loved"]];
+  function boardRegions() {
+    var out = [["us", "Boston + NYC"], ["all", "All regions"]];
+    areas().forEach(function (a) {
+      out.push([a, areaLabel(a)]);
+      if (a === "NYC") SUB_KEYS.forEach(function (k) {
+        if (venues.some(function (v) { return v.sub === SUBS[k]; })) out.push([k, " " + SUBS[k]]);
+      });
+    });
+    return out;
+  }
+  function uniq(field) {
+    var out = [];
+    venues.forEach(function (v) { if (v[field] && out.indexOf(v[field]) < 0) out.push(v[field]); });
+    return out.sort();
+  }
+  function boardShow(v) {
+    var r = board.region;
+    if (r === "us") { if (v.area !== "Boston" && v.area !== "NYC") return false; }
+    else if (r !== "all" && (SUBS[r] ? v.sub !== SUBS[r] : v.area !== r)) return false;
+    if (board.setting !== "any" && v.setting !== board.setting) return false;
+    if (board.scene !== "any" && v.scene !== board.scene) return false;
+    return true;
+  }
+  function feeNum(v) { return v.feeFrom == null ? Infinity : v.feeFrom; }
+  function boardList() {
+    var l = venues.filter(boardShow), idx = function (v) { return venues.indexOf(v); };
+    l.sort(function (a, b) {
+      var d = board.sort === "fee" ? feeNum(a) - feeNum(b)
+            : board.sort === "loved" ? loveScore(b) - loveScore(a) || firstNum(a.estimate) - firstNum(b.estimate)
+            : firstNum(a.estimate) - firstNum(b.estimate) || feeNum(a) - feeNum(b);
+      return d || idx(a) - idx(b);
+    });
+    return l;
+  }
+  function boardSelect(label, opts, key) {
+    var l = el("label", "bsel"); l.appendChild(el("span", null, label));
+    var s = el("select"); s.setAttribute("aria-label", label);
+    opts.forEach(function (o) { var op = el("option", null, o[1]); op.value = o[0]; if (o[0] === board[key]) op.selected = true; s.appendChild(op); });
+    s.addEventListener("change", function () { board[key] = s.value; renderBoard(); var n = $("boardView").querySelector('select[aria-label="' + label + '"]'); if (n) n.focus(); });
+    l.appendChild(s); return l;
+  }
+  function renderBoard() {
+    var box = $("boardView"); box.textContent = "";
+    var head = el("div", "bhead");
+    head.appendChild(el("h2", null, "Leaderboard"));
+    head.appendChild(el("p", "bintro", "Estimates are for 80 guests, rough, not quotes. Site fee is the lowest listed price (often a weekday or off-season)."));
+    box.appendChild(head);
+    var tools = el("div", "btools");
+    tools.appendChild(boardSelect("Rank by", BOARD_SORTS, "sort"));
+    tools.appendChild(boardSelect("Region", boardRegions(), "region"));
+    tools.appendChild(boardSelect("Setting", [["any", "Any setting"]].concat(uniq("setting").map(function (s) { return [s, s]; })), "setting"));
+    tools.appendChild(boardSelect("Scene", [["any", "Any scene"]].concat(uniq("scene").map(function (s) { return [s, s]; })), "scene"));
+    box.appendChild(tools);
+    var list = boardList(), ol = el("ol", "blist");
+    if (!list.length) {
+      var e = el("div", "empty"); e.appendChild(el("p", "big", "No venues match these filters."));
+      var rb = el("button", "btn", "Reset filters"); rb.type = "button";
+      rb.addEventListener("click", function () { board.region = "us"; board.setting = "any"; board.scene = "any"; renderBoard(); });
+      e.appendChild(rb); box.appendChild(e); return;
+    }
+    list.forEach(function (v, i) {
+      var li = el("li", "brow" + (i < 3 ? " top" : ""));
+      li.appendChild(el("span", "brank", String(i + 1)));
+      var main = el("div", "bmain");
+      main.appendChild(nameLink(v));
+      main.appendChild(el("span", "bloc", (v.sub ? v.sub + " · " : areaLabel(v.area) + " · ") + v.location));
+      var tags = el("div", "btags");
+      if (v.setting) tags.appendChild(el("span", "btag set", v.setting));
+      if (v.scene) tags.appendChild(el("span", "btag scene", v.scene));
+      main.appendChild(tags);
+      var vs = el("div", "bvotes");
+      PEOPLE.forEach(function (p) { vs.appendChild(votePill(get(v.slug, p).vote, p + ": ")); });
+      main.appendChild(vs);
+      li.appendChild(main);
+      var nums = el("div", "bnums");
+      nums.appendChild(el("span", "btot", v.estimate));
+      nums.appendChild(el("span", "blbl", "est. total"));
+      nums.appendChild(el("span", "bfee", v.feeFrom == null ? "package" : v.feeFrom === 0 ? "$0 Mon-Thu" : "from $" + (v.feeFrom >= 10 ? Math.round(v.feeFrom * 10) / 10 : v.feeFrom) + "k"));
+      nums.appendChild(el("span", "blbl", "site fee"));
+      nums.title = v.siteFee;
+      li.appendChild(nums);
+      ol.appendChild(li);
+    });
+    box.appendChild(ol);
+    box.appendChild(el("p", "bnote", "Setting and scene are our own tags. Japan and some Hawaii venues sell packages (food included), so they have no separate site fee and rank last by site fee."));
+  }
+
   // ---------- render ----------
   function render(force) {
     renderHeader();
@@ -804,8 +895,10 @@
     pendingRender = false;
     $("venuesView").classList.toggle("hide", view !== "venues");
     $("compareView").classList.toggle("hide", view !== "compare");
+    $("boardView").classList.toggle("hide", view !== "board");
     $("requestsView").classList.toggle("hide", view !== "requests");
     if (view === "compare") renderCompare();
+    else if (view === "board") renderBoard();
     else if (view === "requests") renderRequests();
     else { renderChips(); renderList(force === true); }
   }
@@ -813,7 +906,7 @@
   // ---------- hash routing ----------
   function applyHash(initial) {
     var h = decodeURIComponent(location.hash.replace(/^#/, "")), target = null;
-    if (h === "compare" || h === "requests") view = h;
+    if (h === "compare" || h === "requests" || h === "board") view = h;
     else if (FILTERS.indexOf(h) >= 0 || SUBS[h]) { view = "venues"; filter = h; }
     else if (/^v-/.test(h) && venues.some(function (v) { return "v-" + v.slug === h; })) {
       view = "venues"; if (!venues.some(function (v) { return "v-" + v.slug === h && show(v); })) filter = "all"; target = h;
