@@ -41,6 +41,13 @@ class MerchantDefaults(unittest.TestCase):
     def test_only_plain_builtin_categories_are_used(self):
         self.assertLessEqual({c for c, _ in _RULES}, set(BUILTIN))
 
+    def test_a_one_off_charge_at_a_default_subscription_merchant_shows_as_shopping(self):
+        from tx_recurring import one_off_category
+        r = row("NETFLIX.COM")
+        self.assertEqual(one_off_category(dict(r, recurring=None), "Subscriptions", "default", CANON), ("Shopping", True))
+        self.assertEqual(one_off_category(dict(r, recurring=object()), "Subscriptions", "default", CANON),
+                         ("Subscriptions", False))
+
 
 if __name__ == "__main__":
     unittest.main()
