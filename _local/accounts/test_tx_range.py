@@ -1,5 +1,5 @@
 """L26 part 14: period tiles (30d 90d 6m YTD 1y All) replace the month stepper; the old month= link still works."""
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 import re
 import unittest
@@ -157,7 +157,10 @@ class Page(Fixture, unittest.TestCase):
         self.assertEqual(caught.exception.status, 400)
         self.assertIn("Nov Shop", self.html("period=30d&month="))                  # an empty month is no month
 
-    def test_a_pick_inside_a_long_period_saves_and_returns_to_that_period(self):
+    @mock.patch("transactions_ui.datetime")
+    def test_a_pick_inside_a_long_period_saves_and_returns_to_that_period(self, clock):
+        # The POST path reads the real clock; pin it to TODAY or the 90-day window drifts off the fixture rows.
+        clock.now.return_value = datetime(TODAY.year, TODAY.month, TODAY.day, 12, tzinfo=timezone.utc)
         row = next(r["row_id"] for r in self.snap_rows("90d") if r["description"] == "Sep Shop")
         result = self.post(row, period="90d", month="", pick="Dining")
         self.assertIn("period=90d", result.location)
