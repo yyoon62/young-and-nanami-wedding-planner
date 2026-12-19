@@ -31,6 +31,7 @@ class Program:
     services: tuple
     groups: tuple
     currency: str
+    accounts: set = field(default_factory=set)       # the cards the credit landed on
     rows: list = field(default_factory=list)        # [(date, Decimal amount)] oldest first
 
     @property
@@ -47,6 +48,9 @@ class Program:
         return (total / 12).quantize(Decimal("0.01"))
 
     def applies_to(self, item):
+        """A card credit pays for charges on that same card."""
+        if item.series.key[0] not in self.accounts:
+            return False
         if self.services:
             return item.service in self.services
         return item.group in self.groups
@@ -65,12 +69,12 @@ def _program_of(text):
 
 def load(db, view, today):
     """Subscription credits visible in `view` over the last ~13 months: [Program] with their rows."""
-    cursor = db.execute("""SELECT t.posted_date, t.amount, t.currency, t.description, t.merchant, a.owner
+    cursor = db.execute("""SELECT t.posted_date, t.amount, t.currency, t.description, t.merchant, a.owner, t.account_id
         FROM account_transactions t JOIN accounts a ON a.id=t.account_id
         WHERE a.excluded=0 AND t.pending=0 AND substr(t.amount,1,1) NOT IN ('-','0') AND t.posted_date>=?
         ORDER BY t.posted_date""", ((today - timedelta(days=LOOKBACK_DAYS)).isoformat(),))
     found = {}
-    for posted, amount, currency, description, merchant, owner in cursor:
+    for posted, amount, currency, description, merchant, owner, account in cursor:
         if view != "Household" and owner not in (view, "Joint"):
             continue
         match = _program_of(f"{description} {merchant}")
@@ -82,5 +86,6 @@ def load(db, view, today):
             continue
         label, services, groups = match
         program = found.setdefault((label, currency), Program(label, services, groups, currency))
+        program.accounts.add(account)
         program.rows.append((date.fromisoformat(posted[:10]), value))
     return sorted(found.values(), key=lambda p: (-p.per_month(today), p.label))

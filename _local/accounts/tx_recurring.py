@@ -76,6 +76,16 @@ class Series:
         return (self.amount * PER_YEAR[self.cadence] / 12).quantize(Decimal("0.01"))
 
 
+def merchant_key(row):
+    """The merchant a charge belongs to: its cleaned name. For a known service whose statement text drifts (a different
+    town or reference each month: 'walmart+ member walmart.com ar' / '... bentonville ar') only the first two words count,
+    so its charges still group into one series. Names of two words or fewer are never changed."""
+    key = clean_merchant(row["merchant"]) or clean_merchant(row["description"])
+    words = key.split()
+    known = known_name(key) or known_name(row["description"] or "")       # cleaning drops the + of Walmart+
+    return " ".join(words[:2]) if len(words) > 2 and known else key
+
+
 def _close(a, b, drift):
     return abs(a - b) <= drift * max(a, b)
 
@@ -138,7 +148,7 @@ def find_series(rows):
     posted_date, amount). Transfers and credits must already be left out by the caller."""
     groups = {}
     for r in rows:
-        key = clean_merchant(r["merchant"]) or clean_merchant(r["description"])
+        key = merchant_key(r)
         if not key or not r["posted_date"]:
             continue
         try:
@@ -186,7 +196,7 @@ def charges_by_key(rows):
     """{series key: [(date, amount, row_id)] oldest first}: every charge at that merchant, in the pattern or not."""
     groups = {}
     for r in rows:
-        key = clean_merchant(r["merchant"]) or clean_merchant(r["description"])
+        key = merchant_key(r)
         try:
             amount = -Decimal(r["amount"])
             if key and r["posted_date"] and amount > 0:
@@ -216,7 +226,7 @@ class Recurring:
         if hit or not row.get("pending"):
             return hit
         key = (row["account_id"], row["source"], row["currency"],
-               clean_merchant(row["merchant"]) or clean_merchant(row["description"]))
+               merchant_key(row))
         try:
             amount = -Decimal(row["amount"])
             day = date.fromisoformat((row["pending_date"] or "")[:10])

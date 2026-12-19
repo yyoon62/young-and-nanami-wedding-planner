@@ -281,9 +281,12 @@ class Page(Base, unittest.TestCase):
 class Credits(Base, unittest.TestCase):
     def setUp(self):
         super().setUp()
-        self.put(("2026-08-14", "2026-09-14", "2026-10-14", "2026-11-14"), "-15.49", "NETFLIX.COM")
-        self.put(("2026-09-09", "2026-10-09", "2026-11-09"), "-6.99", "DISNEY PLUS")
-        self.put(("2026-09-21", "2026-10-21", "2026-11-21"), "-12.95", "WALMART PLUS")
+        # The digital entertainment credit lands on Nanami's card, so it pays for the streaming charged there.
+        self.put(("2026-08-14", "2026-09-14", "2026-10-14", "2026-11-14"), "-15.49", "NETFLIX.COM", account=self.nanami)
+        self.put(("2026-09-09", "2026-10-09", "2026-11-09"), "-6.99", "DISNEY PLUS", account=self.nanami)
+        self.put(("2026-09-21",), "-12.95", "WALMART+ MEMBER 09/26 BENTONVILLE AR")        # the text drifts every month
+        self.put(("2026-10-21",), "-12.95", "Walmart+ Member 10/26 02737 8009666546 AR")
+        self.put(("2026-11-21",), "-12.95", "WALMART+ MEMBER 11/26 WALMART.COM AR")
         self.put(("2026-09-08", "2026-10-08", "2026-11-08"), "-9.99", "UBER   *ONE MEMBERSHIP")
         self.put(("2026-08-22", "2026-09-22", "2026-10-22", "2026-11-22"), "25.00", "Platinum Digital Entertainment Credit",
                  account=self.nanami)
@@ -314,6 +317,13 @@ class Credits(Base, unittest.TestCase):
         self.assertIn("≈ $9.99 after credits", tiles)                     # only Uber One is left to pay
         self.assertIn("🎁 −$25.00/mo credit", html.split('scope="colgroup">🎬 Streaming', 1)[1].split("</th>", 1)[0])
         self.assertIn("🎁 −$12.95/mo credit", self.card_html(html, "Walmart+"))
+
+    def test_a_credit_only_pays_for_charges_on_its_own_card(self):
+        self.put(("2026-09-02", "2026-10-02", "2026-11-02"), "-10.99", "SPOTIFY USA")        # on the joint card
+        fold = self.html().split("🎁 Credits back</summary>", 1)[1].split("</details>", 1)[0]
+        digital = fold.split("Digital entertainment credit", 1)[1].split("</tr>", 1)[0]
+        self.assertNotIn("Spotify", digital)
+        self.assertIn("$22.48", digital)
 
     def test_a_credit_on_someone_elses_card_is_not_in_your_view(self):
         self.assertNotIn("Digital entertainment credit", self.html("view=Young"))
