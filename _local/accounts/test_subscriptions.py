@@ -35,8 +35,8 @@ class Base(Fixture):
 
     def card_html(self, html, name):
         """The table row (and its open drawer row, if any) of one subscription."""
-        rows = re.findall(r'<tr class="acct-row[^"]*" id="sub-\d+">.*?</tr>(?:<tr class="tx-drawer-row.*?</tr>)?', html, re.S)
-        return next(r for r in rows if f"</span> {name}" in r)
+        rows = re.findall(r'<tr class="acct-row[^"]*" id="sub-\d+">.*?</tr>(?:<tr class="tx-drawer-row.*?</form></div></td></tr>)?', html, re.S)
+        return next(r for r in rows if f">{name}</a>" in r)
 
     def row_of(self, description):
         return self.db.execute("SELECT max(row_id) FROM account_transactions WHERE description=?", (description,)).fetchone()[0]
@@ -54,7 +54,7 @@ class Page(Base, unittest.TestCase):
 
     def test_known_services_are_named_and_unknown_ones_ask_for_a_name(self):
         html = self.html()
-        self.assertIn("</span> Netflix", html)
+        self.assertIn(">Netflix</a>", html)
         unknown = self.card_html(html, "Zqx Digital Svcs")
         self.assertIn("name it?", unknown)
         self.assertNotIn("name it?", self.card_html(html, "Netflix"))
@@ -105,6 +105,30 @@ class Page(Base, unittest.TestCase):
         self.assertNotIn("🎮 Gaming <span", self.html())
         self.assertEqual(self.db.execute("SELECT count(*) FROM subscription_labels").fetchone(), (0,))
         self.assertIn("error=group", self.post(row=str(row), name="", note="", kind="auto", group="Nope"))
+
+    def test_clicking_a_subscription_shows_when_each_charge_happened(self):
+        row = self.row_of("NETFLIX.COM")
+        html = self.html(f"open={row}")
+        card = self.card_html(html, "Netflix")
+        self.assertIn("Paying for 3 months", card)                       # Aug 14 to Nov 28
+        self.assertIn("since Aug 2026", card)
+        self.assertIn("4 regular charges · ≈ $61.96 paid in total", card)
+        self.assertLess(card.index("Nov 14, 2026"), card.index("Aug 14, 2026"))      # newest first
+        self.assertIn("31 days after the one before", card)
+        self.assertIn("first charge we have", card)
+        self.assertNotIn("Paying for", self.card_html(self.html(), "Netflix"))    # only when opened
+        self.assertIn(f'href="/subscriptions?open={row}#sub-{row}"', self.card_html(self.html(), "Netflix"))
+
+    def test_a_charge_twice_at_the_same_price_is_flagged_as_a_possible_double(self):
+        self.put(("2026-11-16",), "-15.49", "NETFLIX.COM")             # two days after the regular one
+        html = self.html()
+        self.assertIn("⚠️ double charge?", self.card_html(html, "Netflix"))
+        self.assertIn("Charged twice at $15.49: Nov 14 and Nov 16", html)
+        anchor = re.search(r"open=(\d+)", self.card_html(html, "Netflix")).group(1)
+        history = self.card_html(self.html(f"open={anchor}"), "Netflix")
+        self.assertIn("⚠️ possible double charge", history)
+        self.assertIn("other charge", history)                         # the extra one is not on the schedule
+        self.assertNotIn("double charge?", self.card_html(html, "Disney+"))
 
     def test_a_person_view_shows_their_accounts_and_joint_ones(self):
         self.assertNotIn("Disney+", self.html("view=Young"))
@@ -162,7 +186,7 @@ class Server(Base, unittest.TestCase):
             status, _h, body = fetch(srv, "/subscriptions")
             self.assertEqual(status, 200)
             self.assertIn('<a href="/subscriptions" aria-current="page">Subscriptions</a>', body)
-            self.assertIn("</span> Netflix", body)
+            self.assertIn(">Netflix</a>", body)
             from contextlib import closing
             from http.client import HTTPConnection
             with closing(HTTPConnection("127.0.0.1", srv.server_port, timeout=5)) as conn:
@@ -172,7 +196,7 @@ class Server(Base, unittest.TestCase):
             status, headers, _ = fetch(srv, "/subscriptions", dict(view="Household", action="save", row=str(row),
                                                                    name="Netflix (Nanami)", note="", kind="auto"))
             self.assertEqual(status, 303)
-            self.assertIn("</span> Netflix (Nanami)", fetch(srv, headers["Location"].split("#")[0])[2])
+            self.assertIn(">Netflix (Nanami)</a>", fetch(srv, headers["Location"].split("#")[0])[2])
 
 
 if __name__ == "__main__":

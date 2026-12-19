@@ -163,8 +163,8 @@ def find_series(rows):
     return found
 
 
-def load_series(db):
-    """Every series in the visible, non-excluded accounts (all owners: a series is a property of the merchant)."""
+def spending_rows(db):
+    """Every posted charge in the visible, non-excluded accounts (transfers left out): what series are found in."""
     cursor = db.execute("""SELECT t.row_id, t.account_id, t.source, t.currency, t.merchant, t.description,
             t.posted_date, t.amount, t.category, t.category_manual
         FROM account_transactions t JOIN accounts a ON a.id=t.account_id
@@ -174,7 +174,29 @@ def load_series(db):
     columns = [c[0] for c in cursor.description]
     rows = [dict(zip(columns, r)) for r in cursor]
     # A row you marked as a transfer category by hand is not a charge.
-    return find_series([r for r in rows if not (r["category_manual"] and is_transfer_category(r["category"]))])
+    return [r for r in rows if not (r["category_manual"] and is_transfer_category(r["category"]))]
+
+
+def load_series(db):
+    """Every series in the visible, non-excluded accounts (all owners: a series is a property of the merchant)."""
+    return find_series(spending_rows(db))
+
+
+def charges_by_key(rows):
+    """{series key: [(date, amount, row_id)] oldest first}: every charge at that merchant, in the pattern or not."""
+    groups = {}
+    for r in rows:
+        key = clean_merchant(r["merchant"]) or clean_merchant(r["description"])
+        try:
+            amount = -Decimal(r["amount"])
+            if key and r["posted_date"] and amount > 0:
+                groups.setdefault((r["account_id"], r["source"], r["currency"], key), []).append(
+                    (date.fromisoformat(r["posted_date"][:10]), amount, r["row_id"]))
+        except (InvalidOperation, TypeError, ValueError):
+            continue
+    for charges in groups.values():
+        charges.sort(key=lambda c: (c[0], c[2]))
+    return groups
 
 
 class Recurring:

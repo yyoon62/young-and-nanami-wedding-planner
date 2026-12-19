@@ -19,6 +19,7 @@ from transactions import period_snapshot
 from tx_money import fmt
 from tx_recurring import (GROUP_EMOJI, GROUPS, KINDS, NAME_MAX, NOTE_MAX, SERVICE_EMOJI, SUBSCRIPTIONS, Recurring,
                           guess_group, guessed_name, known_name, label_of, load_labels, load_series, save_label)
+from tx_recurring import _same, charges_by_key, find_series, spending_rows
 
 PATH = "/subscriptions"
 HISTORY_DAYS = 400          # a yearly charge needs a year and a bit of history
@@ -50,10 +51,22 @@ class Item:
     service: str                # the well-known service's name, or ''
     group: str                  # its category on this page: yours, else guessed
     group_set: bool = False     # you picked it
+    charges: tuple = ()         # every charge at this merchant (date, amount, row_id), oldest first
+    _today: object = None
 
     @property
     def anchor(self):
         return self.series.rows[-1][2]
+
+    @property
+    def doubles(self):
+        """Charges at the same price (to the cent or nearly) closer together than half a period: possible double
+        payments. Returns [(earlier, later, amount)] over the last 13 months."""
+        found, since = [], self._today - timedelta(days=HISTORY_DAYS)
+        for a, b in zip(self.charges, self.charges[1:]):
+            if b[0] >= since and (b[0] - a[0]).days < self.series.period / 2 and _same(a[1], b[1]):
+                found.append((a[0], b[0], b[1]))
+        return found
 
     @property
     def emoji(self):
@@ -66,7 +79,8 @@ def _day(d, today):
 
 def gather(db, view, today, *, household_matching=True):
     """Items for every series with a charge in this view over the last ~13 months (transfers left out)."""
-    recurring = Recurring(load_series(db))
+    rows = spending_rows(db)
+    recurring, by_key = Recurring(find_series(rows)), charges_by_key(rows)
     snap = period_snapshot(db, today - timedelta(days=HISTORY_DAYS), today + timedelta(days=1), view,
                            household_matching=household_matching, recurring=recurring)
     labels, items, seen = load_labels(db), [], set()
@@ -85,7 +99,7 @@ def gather(db, view, today, *, household_matching=True):
         chosen = group in GROUP_EMOJI
         group = group if chosen else guess_group(service, r["category"])
         items.append(Item(s, r, name or guessed_name(s), bool(name or service), note, kind, is_sub, s.active(today),
-                          service, group, chosen))
+                          service, group, chosen, tuple(by_key.get(s.key, ())), today))
     items.sort(key=lambda i: (-i.series.monthly_cost, i.name.casefold()))
     return items
 
@@ -141,14 +155,53 @@ def _group_select(i):
     return f'<select name="group" aria-label="Category">{options}</select>'
 
 
-def _drawer(i, view, cat, token):
+def _span(first, last):
+    """'2 years 3 months' between two dates (at least 1 month)."""
+    months = max(1, (last.year - first.year) * 12 + last.month - first.month)
+    years, months = divmod(months, 12)
+    return " ".join(x for x in (f"{years} year{'s' if years != 1 else ''}" if years else "",
+                                f"{months} month{'s' if months != 1 else ''}" if months else "") if x)
+
+
+HISTORY_ROWS = 12
+
+
+def _history(i, today):
+    """When each recent charge happened, the gap from the one before, and a flag on a possible double payment."""
+    s, c = i.series, i.row["currency"]
+    in_pattern = {rid for _d, _a, rid in s.rows}
+    paid = sum(a for _d, a, _r in s.rows)
+    first = s.rows[0][0]
+    doubled = {later for _earlier, later, _a in i.doubles}
+    lines = []
+    for n, (day, amount, rid) in enumerate(reversed(i.charges[-HISTORY_ROWS:])):
+        index = len(i.charges) - 1 - n
+        before = i.charges[index - 1][0] if index else None
+        gap = f"{(day - before).days} days after the one before" if before else "first charge we have"
+        flags = ""
+        if day in doubled:
+            flags += ' <span class="amt-out" title="Same price twice within less than half a period">⚠️ possible double charge</span>'
+        if rid not in in_pattern:
+            flags += ' <span class="acct-sub" title="At this merchant but not on its regular schedule">other charge</span>'
+        lines.append(f'<tr><td>{day:%b} {day.day}, {day.year}</td><td class="num">{_money(amount, c)}</td>'
+                     f'<td class="acct-sub">{gap}{flags}</td></tr>')
+    more = len(i.charges) - HISTORY_ROWS
+    return (f'<div class="sub-history"><p class="bkt-note"><strong>Paying for {_span(first, today)}</strong> '
+            f'(since {first:%b %Y}) · {len(s.rows)} regular charges · ≈ {_money(paid, c)} paid in total</p>'
+            '<table class="acct-table tx-table tx-compact sub-hist"><thead><tr><th>Charged</th><th class="num">Amount</th>'
+            f'<th>Gap</th></tr></thead><tbody>{"".join(lines)}</tbody></table>'
+            + (f'<p class="acct-sub">Showing the latest {HISTORY_ROWS}; {more} earlier in the transactions.</p>' if more > 0 else "")
+            + '</div>')
+
+
+def _drawer(i, view, cat, token, today):
     s = i.series
     hidden = "".join(f'<input type="hidden" name="{k}" value="{escape(str(v))}">'
                      for k, v in (("token", token), ("view", view), ("cat", cat), ("action", "save"), ("row", i.anchor)))
     guess = guessed_name(s)
     return (f'<tr class="tx-drawer-row sub-drawer"><td colspan="{COLUMNS}"><div class="bkt-drawer-in">'
             f'<p class="bkt-note">Shows on your statement as “{escape(s.name)}”. '
-            f'<a href="{escape(_charges_href(i, view))}">🧾 See its charges</a></p>'
+            f'<a href="{escape(_charges_href(i, view))}">🧾 See its charges</a></p>{_history(i, today)}'
             f'<form method="post" action="{PATH}" class="bkt-form">{hidden}'
             f'<label class="bkt-field"><span>Name</span><input type="text" name="name" maxlength="{NAME_MAX}" '
             f'value="{escape(i.name if i.name != guess else "")}" placeholder="{escape(guess)}" autocomplete="off"></label>'
@@ -175,14 +228,24 @@ def _row(i, view, cat, token, today, opened):
     owner = ("🤝 " if r["eff_owner"] == "Joint" else "👤 ") + escape(r["eff_owner"])
     unsure = ("" if i.named or i.note else
               ' <span class="acct-sub" title="Open Edit to name it or say what it is">✏️ name it?</span>')
+    open_href = f'{_link(view, cat=cat, open=i.anchor)}#sub-{i.anchor}'
+    close_href = f'{_link(view, cat=cat)}#sub-{i.anchor}'
     if opened:
-        edit = f'<a class="sec-chip tx-edit" title="Close the editor" href="{escape(_link(view, cat=cat))}#sub-{i.anchor}">Close</a>'
+        edit = f'<a class="sec-chip tx-edit" title="Close" href="{escape(close_href)}">Close</a>'
     else:
-        edit = (f'<a class="sec-chip tx-edit" rel="nofollow" title="Name it, describe it, change its category" '
-                f'href="{escape(_link(view, cat=cat, open=i.anchor))}#sub-{i.anchor}">Edit</a>')
+        edit = (f'<a class="sec-chip tx-edit" rel="nofollow" title="Charge history, name, category" '
+                f'href="{escape(open_href)}">Edit</a>')
+    doubles = i.doubles
+    warn = ""
+    if doubles:
+        earlier, later, amount = doubles[-1]
+        warn = (f' <a class="amt-out" rel="nofollow" href="{escape(open_href)}" title="Charged twice at {escape(fmt(amount, c))}: '
+                f'{earlier:%b} {earlier.day} and {later:%b} {later.day}. Click for the history">⚠️ double charge?</a>')
     row = (f'<tr class="acct-row{"" if i.active else " tx-recur-off"}" id="sub-{i.anchor}">'
            f'<th scope="row" class="acct-cell"><div class="acct-info"><span class="acct-name">'
-           f'<span class="tx-emoji" aria-hidden="true">{escape(i.emoji)}</span> {escape(i.name)}{unsure}</span>'
+           f'<span class="tx-emoji" aria-hidden="true">{escape(i.emoji)}</span> '
+           f'<a class="sub-name" rel="nofollow" href="{escape(close_href if opened else open_href)}" '
+           f'title="Show when each charge happened">{escape(i.name)}</a>{warn}{unsure}</span>'
            f'<span class="acct-sub tx-acct" title="{escape(r["nickname"])} · statement name: {escape(s.name)}">{sub}</span></div></th>'
            f'<td class="cat-cell">{owner}</td>'
            f'<td class="cat-cell">{escape(s.cadence)}</td>'
@@ -190,7 +253,7 @@ def _row(i, view, cat, token, today, opened):
            f'<td class="num" title="Cost a month">{_money(s.monthly_cost, c)}</td>'
            f'<td class="date-cell">{when}</td>'
            f'<td class="act-cell">{edit}</td></tr>')
-    return row + (_drawer(i, view, cat, token) if opened else "")
+    return row + (_drawer(i, view, cat, token, today) if opened else "")
 
 
 def _table(items, view, cat, token, today, opened, grouped=True):
