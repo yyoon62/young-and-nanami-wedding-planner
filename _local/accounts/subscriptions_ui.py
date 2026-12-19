@@ -15,6 +15,7 @@ from decimal import Decimal
 from html import escape
 from urllib.parse import parse_qsl, urlencode
 
+import subscriptions_chart
 from transactions import period_snapshot
 from tx_money import fmt
 from tx_recurring import (GROUP_EMOJI, GROUPS, KINDS, NAME_MAX, NOTE_MAX, SERVICE_EMOJI, SUBSCRIPTIONS, Recurring,
@@ -345,7 +346,7 @@ def _tabs(view, allowed_views):
 def _params(query):
     pairs = parse_qsl(query or "", keep_blank_values=True)
     data = dict(pairs)
-    if len(data) != len(pairs) or set(data) - {"view", "open", "error", "cat"}:
+    if len(data) != len(pairs) or set(data) - {"view", "open", "error", "cat", "range"}:
         raise Problem(400, "Invalid subscriptions link.")
     return data
 
@@ -361,6 +362,9 @@ def render(db, query, *, token, allowed_views, today):
     cat = data.get("cat", "")
     if cat and cat not in GROUP_EMOJI:
         raise Problem(400, "Unknown category.")
+    range_key = data.get("range", subscriptions_chart.DEFAULT_RANGE)
+    if range_key not in {k for k, _l, _m in subscriptions_chart.RANGES}:
+        raise Problem(400, "Unknown chart range.")
     opened = int(data["open"]) if data.get("open", "").isdigit() and len(data["open"]) < 19 else None
     error = ERRORS.get(data.get("error", ""))
     everything = gather(db, view, today, household_matching="Household" in allowed_views)
@@ -382,7 +386,10 @@ def render(db, query, *, token, allowed_views, today):
     chips = _chip_nav([i for i in everything if (i.is_sub and i.active) or not i.is_sub or i.group == cat], view, cat)
     return (_tabs(view, allowed_views) + notice
             + '<section class="subs" aria-labelledby="subs-heading"><h2 id="subs-heading" class="sr">Subscriptions</h2>'
-            + _tiles(subs, others) + chips
+            + _tiles(subs, others)
+            + subscriptions_chart.render([i for i in shown if i.is_sub], today, range_key,
+                                         lambda k: _link(view, cat=cat, range=k if k != subscriptions_chart.DEFAULT_RANGE else ""))
+            + chips
             + (_table(subs, view, cat, token, today, opened) or empty) + other_fold
             + _cancelled(cancelled, view, cat, token, today, opened) + info() + '</section>')
 

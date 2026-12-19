@@ -159,6 +159,32 @@ class Page(Base, unittest.TestCase):
         self.assertIn('scope="colgroup">🔒 Security &amp; VPN', html)
         self.assertIn(">NordVPN</a>", html)
 
+    def test_the_chart_adds_up_every_subscription_charge_in_the_window(self):
+        html = self.html()
+        chart = html.split('<section class="sub-chart"', 1)[1].split("</section>", 1)[0]
+        # A year from Dec 1: Netflix 4 x 15.49, Disney+ 3 x 6.99, Spotify 4 x 10.99 (stopped, still money spent), Hulu 3 x 9.99.
+        # Rent and the unknown merchant are not subscriptions.
+        self.assertIn("<strong>$156.86</strong> since Dec 1, 2025", chart)
+        self.assertIn("Spent on subscriptions", chart)
+        self.assertIn("Nov 2026: $22.48 this month · $156.86 so far", chart)
+        self.assertIn('<path class="sub-line"', chart)
+        self.assertIn("<th scope=\"row\">Jun 2026</th>", chart)
+
+    def test_the_chart_range_and_filters(self):
+        short = self.html("range=6m")
+        self.assertIn('aria-current="page">6M</a>', short)
+        self.assertIn("<strong>$93.92</strong> since Jun 1, 2026", short)             # Hulu and most of Spotify drop out
+        long = self.html("range=1y")
+        self.assertIn("since Dec 1, 2025", long)
+        self.assertIn("$9.99", long.split('<section class="sub-chart"', 1)[1])      # Hulu (Dec-Feb) counts in a year
+        streaming = self.html("cat=Streaming").split('<section class="sub-chart"', 1)[1].split("</section>", 1)[0]
+        self.assertNotIn("Spotify", streaming)
+        with self.assertRaises(ui.Problem):
+            self.html("range=5y")
+
+    def test_no_chart_without_charges(self):
+        self.assertNotIn("sub-chart", self.html("cat=Gaming"))
+
     def test_a_person_view_shows_their_accounts_and_joint_ones(self):
         self.assertNotIn("Disney+", self.html("view=Young"))
         self.assertIn("Disney+", self.html("view=Nanami"))

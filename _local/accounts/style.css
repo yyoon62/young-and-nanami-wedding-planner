@@ -1040,5 +1040,16 @@ tr.rate-change td { background: var(--warn-bg); color: var(--warn-text); font-si
 .sub-history { margin: .2rem 0 .6rem; }
 .sub-hist { max-width: 40rem; }
 .sub-hist td.acct-sub { white-space: normal; }
+.sub-chart { margin: .8rem 0; padding: .6rem .8rem .4rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.sub-chart-head { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .8rem; }
+.sub-chart-head h3 { margin: 0; font-size: 1rem; flex: 1 1 auto; }
+.sub-chart-body { display: grid; grid-template-columns: 3.2rem minmax(0, 1fr); align-items: start; margin-top: .3rem; }
+.sub-plot { height: 200px; cursor: default; }
+.sub-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.sub-over { position: absolute; left: 0; top: 0; overflow: visible; }
+.sub-hit { fill: transparent; cursor: pointer; }
+.sub-dot { fill: var(--surface); stroke: var(--accent); stroke-width: 2; pointer-events: none; }
+.sub-pt:hover .sub-dot { fill: var(--accent); }
+.sub-endtext { font-size: .82rem; font-weight: 700; fill: var(--text); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; }
 .sub-cats { margin: .5rem 0; flex-wrap: wrap; }
 .sub-cats .acct-sub { margin-left: .15rem; }
