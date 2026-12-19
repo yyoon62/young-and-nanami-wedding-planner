@@ -331,4 +331,4 @@ systemctl --user enable --now accounts-autodeploy.timer
 
 Stop it with `systemctl --user disable --now accounts-autodeploy.timer`. Pull-request code is tested by GitHub Actions (`.github/workflows/accounts-tests.yml`) on GitHub's own runners; do **not** add a self-hosted runner for this public repo that runs on `pull_request`.
 
-Rehearsed on the Pi with a synthetic repo and a fake service (good deploy, failing tests blocked, server that will not start rolled back, site-only commit ignored); not yet run against the real service.
+CI runs the same unit tests on every PR that touches `_local/accounts`; read it before merging, because the Pi deploys whatever is merged. Rehearsed on the Pi with a synthetic repo and a fake service (good deploy, failing tests blocked, server that will not start rolled back, site-only commit ignored); not yet run against the real service.
