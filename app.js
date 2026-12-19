@@ -799,7 +799,9 @@
 
   // ---------- leaderboard ----------
   // Ranked list of venues with price, cost, location and style. Filters are not saved.
-  var board = { sort: "total", region: "us", setting: "any", scene: "any" };
+  // Defaults follow the 2026-12-19 decision: New York, outdoor, nature views.
+  var BOARD_DEFAULT = { region: "NYC", setting: "outdoorish", scene: "nature" };
+  var board = { sort: "total", region: BOARD_DEFAULT.region, setting: BOARD_DEFAULT.setting, scene: BOARD_DEFAULT.scene };
   var BOARD_SORTS = [["total", "Lowest total"], ["fee", "Lowest site fee"], ["loved", "Most loved"]];
   function boardRegions() {
     var out = [["us", "Boston + NYC"], ["all", "All regions"]];
@@ -820,8 +822,10 @@
     var r = board.region;
     if (r === "us") { if (v.area !== "Boston" && v.area !== "NYC") return false; }
     else if (r !== "all" && (SUBS[r] ? v.sub !== SUBS[r] : v.area !== r)) return false;
-    if (board.setting !== "any" && v.setting !== board.setting) return false;
-    if (board.scene !== "any" && v.scene !== board.scene) return false;
+    if (board.setting === "outdoorish") { if (v.setting === "Indoor") return false; }
+    else if (board.setting !== "any" && v.setting !== board.setting) return false;
+    if (board.scene === "nature") { if (v.scene === "City") return false; }
+    else if (board.scene !== "any" && v.scene !== board.scene) return false;
     return true;
   }
   function feeNum(v) { return v.feeFrom == null ? Infinity : v.feeFrom; }
@@ -851,14 +855,14 @@
     var tools = el("div", "btools");
     tools.appendChild(boardSelect("Rank by", BOARD_SORTS, "sort"));
     tools.appendChild(boardSelect("Region", boardRegions(), "region"));
-    tools.appendChild(boardSelect("Setting", [["any", "Any setting"]].concat(uniq("setting").map(function (s) { return [s, s]; })), "setting"));
-    tools.appendChild(boardSelect("Scene", [["any", "Any scene"]].concat(uniq("scene").map(function (s) { return [s, s]; })), "scene"));
+    tools.appendChild(boardSelect("Setting", [["outdoorish", "Outdoor or hybrid"], ["any", "Any setting"]].concat(uniq("setting").map(function (s) { return [s, s]; })), "setting"));
+    tools.appendChild(boardSelect("Scene", [["nature", "Nature (not city)"], ["any", "Any scene"]].concat(uniq("scene").map(function (s) { return [s, s]; })), "scene"));
     box.appendChild(tools);
     var list = boardList(), ol = el("ol", "blist");
     if (!list.length) {
       var e = el("div", "empty"); e.appendChild(el("p", "big", "No venues match these filters."));
       var rb = el("button", "btn", "Reset filters"); rb.type = "button";
-      rb.addEventListener("click", function () { board.region = "us"; board.setting = "any"; board.scene = "any"; renderBoard(); });
+      rb.addEventListener("click", function () { board.region = "all"; board.setting = "any"; board.scene = "any"; renderBoard(); });
       e.appendChild(rb); box.appendChild(e); return;
     }
     list.forEach(function (v, i) {
@@ -885,7 +889,7 @@
       ol.appendChild(li);
     });
     box.appendChild(ol);
-    box.appendChild(el("p", "bnote", "Setting and scene are our own tags. Japan and some Hawaii venues sell packages (food included), so they have no separate site fee and rank last by site fee."));
+    box.appendChild(el("p", "bnote", "Setting and scene are our own tags; Hybrid means both indoor and outdoor spaces. Japan and some Hawaii venues sell packages (food included), so they have no separate site fee and rank last by site fee."));
   }
 
   // ---------- render ----------
