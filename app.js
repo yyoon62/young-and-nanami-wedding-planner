@@ -16,6 +16,9 @@
   var syncState = null;     // null = local only, true = synced, false = offline
   var requests = load(LS_REQ, []); // [{id, person, name, url, note, status, created}]
   var FILTERS = ["all", "Boston", "NYC", "Hawaii", "Japan", "both", "todo"];
+  // NYC sub-areas: chips appear under NYC when it (or one of these) is selected
+  var SUBS = { li: "Long Island", brooklyn: "Brooklyn", queens: "Queens", bronx: "Bronx", westchester: "Westchester", hudson: "Hudson Valley" };
+  var SUB_KEYS = Object.keys(SUBS);
   var VOTES = ["love", "maybe", "pass"];
   var VLABEL = { love: "Love", maybe: "Maybe", pass: "Pass" };
   var VICON = { love: "♥", maybe: "~", pass: "✕" };
@@ -67,13 +70,14 @@
   var query = "";           // search text; not saved, cleared on reload
   function matches(v) {
     if (!query) return true;
-    var hay = [v.name, v.location, v.area === "NYC" ? "NYC New York" : v.area, v.type, v.note].join(" ").toLowerCase();
+    var hay = [v.name, v.location, v.area === "NYC" ? "NYC New York" : v.area, v.sub || "", v.type, v.note].join(" ").toLowerCase();
     return query.toLowerCase().split(/\s+/).every(function (t) { return !t || hay.indexOf(t) >= 0; });
   }
   function show(v, f) {
     f = f || filter;
     if (!matches(v)) return false;
     if (f === "Boston" || f === "NYC" || f === "Hawaii" || f === "Japan") return v.area === f;
+    if (SUBS[f]) return v.area === "NYC" && v.sub === SUBS[f];
     if (f === "both") return agreement(v.slug) === "love";
     if (f === "todo") return !get(v.slug, who).vote;
     return true;
@@ -293,7 +297,7 @@
     var b = el("div", "body");
     var head = el("div", "head");
     head.appendChild(el("h2", null, v.name));
-    head.appendChild(el("span", "area " + v.area, areaLabel(v.area)));
+    head.appendChild(el("span", "area " + v.area, areaLabel(v.area) + (v.sub ? " · " + v.sub : "")));
     b.appendChild(head);
     b.appendChild(el("p", "loc", v.location + " · " + v.type));
     var f = el("div", "facts");
@@ -527,6 +531,16 @@
       a.appendChild(el("span", "n", String(venues.filter(function (v) { return show(v, f); }).length)));
       if (f === filter) a.setAttribute("aria-current", "true");
       box.appendChild(a);
+      if (f === "NYC" && (filter === "NYC" || SUBS[filter])) {
+        SUB_KEYS.forEach(function (k) {
+          var n = venues.filter(function (v) { return show(v, k); }).length;
+          if (!n) return;
+          var s = el("a", "sub", SUBS[k]); s.href = "#" + k;
+          s.appendChild(el("span", "n", String(n)));
+          if (k === filter) s.setAttribute("aria-current", "true");
+          box.appendChild(s);
+        });
+      }
     });
     box.scrollLeft = sl; chipsFade();
   }
@@ -577,6 +591,18 @@
     venues.forEach(function (v) { if (out.indexOf(v.area) < 0) out.push(v.area); });
     return out;
   }
+  // area, then NYC sub-area, in first-seen order
+  function groups() {
+    var out = [], seen = {};
+    areas().forEach(function (a) {
+      venues.forEach(function (v) {
+        if (v.area !== a) return;
+        var k = a + "|" + (v.sub || "");
+        if (!seen[k]) { seen[k] = 1; out.push({ area: a, sub: v.sub || "" }); }
+      });
+    });
+    return out;
+  }
   function summaryTile(cls, icon, label, list, names) {
     var b = el(cls === "love" ? "a" : "button", "tile " + cls);
     var top = el("span", "tn");
@@ -616,7 +642,7 @@
     var sum = el("div", "summary");
     // first matching row in the current display order
     var order = [];
-    areas().forEach(function (a) { order = order.concat(sorted(venues.filter(function (v) { return v.area === a; }))); });
+    groups().forEach(function (gr) { order = order.concat(sorted(venues.filter(function (v) { return v.area === gr.area && (v.sub || "") === gr.sub; }))); });
     function inOrder(list) { return order.filter(function (v) { return list.indexOf(v) >= 0; }); }
     sum.appendChild(summaryTile("love", "♥", "Both love", bothLove, true));
     sum.appendChild(summaryTile("mixed", "≈", "Mixed", inOrder(mixed)));
@@ -643,10 +669,11 @@
     var tb = el("tbody");
     // mobile list
     var ml = el("div", "mlist");
-    areas().forEach(function (area) {
-      var vs = sorted(venues.filter(function (v) { return v.area === area; }));
-      var g = el("tr", "grp"), gc = el("th", null, areaLabel(area)); gc.colSpan = 6; gc.scope = "colgroup"; g.appendChild(gc); tb.appendChild(g);
-      ml.appendChild(el("h3", "mgrp", areaLabel(area)));
+    groups().forEach(function (gr) {
+      var vs = sorted(venues.filter(function (v) { return v.area === gr.area && (v.sub || "") === gr.sub; }));
+      var label = areaLabel(gr.area) + (gr.sub ? ": " + gr.sub : "");
+      var g = el("tr", "grp"), gc = el("th", null, label); gc.colSpan = 6; gc.scope = "colgroup"; g.appendChild(gc); tb.appendChild(g);
+      ml.appendChild(el("h3", "mgrp", label));
       vs.forEach(function (v) {
         var ag = agreement(v.slug);
         var r = el("tr"), nc = el("th"); r.id = "cmp-" + v.slug; nc.scope = "row"; nc.appendChild(nameLink(v)); r.appendChild(nc);
@@ -787,7 +814,7 @@
   function applyHash(initial) {
     var h = decodeURIComponent(location.hash.replace(/^#/, "")), target = null;
     if (h === "compare" || h === "requests") view = h;
-    else if (FILTERS.indexOf(h) >= 0) { view = "venues"; filter = h; }
+    else if (FILTERS.indexOf(h) >= 0 || SUBS[h]) { view = "venues"; filter = h; }
     else if (/^v-/.test(h) && venues.some(function (v) { return "v-" + v.slug === h; })) {
       view = "venues"; if (!venues.some(function (v) { return "v-" + v.slug === h && show(v); })) filter = "all"; target = h;
     } else if (!h) { view = "venues"; filter = "all"; }

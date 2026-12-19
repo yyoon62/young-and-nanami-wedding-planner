@@ -133,6 +133,7 @@ body.nowho .whochip,body.nowho .sync,body.nowho .bar,body.nowho #main,body.nowho
 .chips a .n{font-size:12px;color:var(--muted);font-weight:600}
 .chips a[aria-current="true"]{background:var(--rose-strong);border-color:var(--rose-strong);color:#fff}
 .chips a[aria-current="true"] .n{color:#fff;opacity:.9}
+.chips a.sub{min-height:34px;padding:0 11px;font-size:13px;border-style:dashed}
 .chips a:last-child{margin-right:24px}
 .grid{display:grid;grid-template-columns:1fr;gap:var(--s4);margin-top:var(--s2)}
 
