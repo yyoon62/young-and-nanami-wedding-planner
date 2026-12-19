@@ -69,11 +69,13 @@ class Item:
 
     @property
     def doubles(self):
-        """Charges at the same price (to the cent or nearly) closer together than half a period: possible double
+        """Charges at this subscription's own price (to the cent or nearly) closer together than half a period: possible double
         payments. Returns [(earlier, later, amount)] over the last 13 months."""
         found, since = [], self._today - timedelta(days=HISTORY_DAYS)
+        prices = {amount for _d, amount, _r in self.series.rows}       # Apple bills many things under one merchant name
         for a, b in zip(self.charges, self.charges[1:]):
-            if b[0] >= since and (b[0] - a[0]).days < self.series.period / 2 and _same(a[1], b[1]):
+            if (b[0] >= since and (b[0] - a[0]).days < self.series.period / 2 and _same(a[1], b[1])
+                    and any(_same(b[1], price) for price in prices)):
                 found.append((a[0], b[0], b[1]))
         return found
 

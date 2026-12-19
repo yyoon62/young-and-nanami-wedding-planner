@@ -185,6 +185,11 @@ class Page(Base, unittest.TestCase):
     def test_no_chart_without_charges(self):
         self.assertNotIn("sub-chart", self.html("cat=Gaming"))
 
+    def test_a_pair_at_another_price_at_the_same_merchant_is_not_a_double_of_this_one(self):
+        self.put(("2026-11-05", "2026-11-08"), "-12.00", "NETFLIX.COM")   # two $12.00 buys, unlike Netflix's $15.49
+        html = self.html()
+        self.assertNotIn("double charge?", self.card_html(html, "Netflix"))
+
     def test_a_person_view_shows_their_accounts_and_joint_ones(self):
         self.assertNotIn("Disney+", self.html("view=Young"))
         self.assertIn("Disney+", self.html("view=Nanami"))
