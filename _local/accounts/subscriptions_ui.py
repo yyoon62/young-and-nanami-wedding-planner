@@ -10,7 +10,7 @@ token, or session + exact origin + CSRF on the host), stored per merchant series
 itself: tx_recurring (read time, nothing stored).
 """
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from html import escape
 from urllib.parse import parse_qsl, urlencode
@@ -26,7 +26,7 @@ HISTORY_DAYS = 400          # a yearly charge needs a year and a bit of history
 CANCELLED_DAYS = 183        # "likely cancelled" looks back about 6 months
 VIEWS = ("Household", "Young", "Nanami")
 ERRORS = {"name": f"Names are up to {NAME_MAX} characters.", "note": f"Descriptions are up to {NOTE_MAX} characters.",
-          "kind": "Pick whether this is a subscription.", "group": "Pick one of the listed categories.",
+          "kind": "Pick whether this is a subscription.", "cancelled": "Pick a valid cancel date, or leave it empty.", "group": "Pick one of the listed categories.",
           "gone": "That charge is no longer recurring; reload the page."}
 PER = {"weekly": "week", "every 2 weeks": "2 weeks", "monthly": "month", "quarterly": "quarter", "yearly": "year"}
 COLUMNS = 7
@@ -53,6 +53,14 @@ class Item:
     group_set: bool = False     # you picked it
     charges: tuple = ()         # every charge at this merchant (date, amount, row_id), oldest first
     _today: object = None
+    cancelled_on: object = None  # the day you said you cancelled it (a date), or None
+
+    @property
+    def charged_after_cancel(self):
+        """Charges that still came more than 3 days after the day you cancelled (a bill already in flight is fine)."""
+        if not self.cancelled_on:
+            return []
+        return [c for c in self.charges if c[0] > self.cancelled_on + timedelta(days=3)]
 
     @property
     def anchor(self):
@@ -90,7 +98,8 @@ def gather(db, view, today, *, household_matching=True):
             continue
         seen.add(id(s))
         label = label_of(s, labels)
-        _amount, name, note, kind, group = label or (None, "", "", "auto", "")
+        _amount, name, note, kind, group, cancelled = label or (None, "", "", "auto", "", "")
+        cancelled_on = date.fromisoformat(cancelled) if cancelled else None
         service = known_name(s.name) or known_name(s.key[3])
         if kind == "auto":
             is_sub = (r["category"] or "").casefold() == SUBSCRIPTIONS.casefold() or bool(service)
@@ -98,8 +107,9 @@ def gather(db, view, today, *, household_matching=True):
             is_sub = kind == "sub"
         chosen = group in GROUP_EMOJI
         group = group if chosen else guess_group(service, r["category"])
-        items.append(Item(s, r, name or guessed_name(s), bool(name or service), note, kind, is_sub, s.active(today),
-                          service, group, chosen, tuple(by_key.get(s.key, ())), today))
+        items.append(Item(s, r, name or guessed_name(s), bool(name or service), note, kind, is_sub,
+                          s.active(today) and not cancelled_on, service, group, chosen, tuple(by_key.get(s.key, ())),
+                          today, cancelled_on))
     items.sort(key=lambda i: (-i.series.monthly_cost, i.name.casefold()))
     return items
 
@@ -209,13 +219,23 @@ def _drawer(i, view, cat, token, today):
             f'value="{escape(i.note)}" placeholder="e.g. Nanami’s 200 GB iCloud, family plan" autocomplete="off"></label>'
             f'<label class="bkt-field"><span>Category</span>{_group_select(i)}</label>'
             f'<div class="bkt-field"><span>Subscription?</span>{_chips(i.kind)}</div>'
+            '<label class="bkt-field"><span>I cancelled it on (leave empty if you still pay)</span>'
+            f'<input type="date" name="cancelled_on" value="{i.cancelled_on.isoformat() if i.cancelled_on else ""}" '
+            f'max="{(today + timedelta(days=366)).isoformat()}"></label>'
             '<button class="bkt-go">💾 Save</button></form></div></td></tr>')
 
 
 def _row(i, view, cat, token, today, opened):
     s, r = i.series, i.row
     c = r["currency"]
-    if i.active:
+    if i.cancelled_on:
+        late = i.charged_after_cancel
+        when = f'🛑 cancelled {_day(i.cancelled_on, today)}'
+        if late:
+            when += (f' <a class="amt-out" rel="nofollow" href="{escape(_link(view, cat=cat, open=i.anchor))}#sub-{i.anchor}" '
+                     f'title="Charged again on {late[-1][0]:%b} {late[-1][0].day}, after you cancelled">'
+                     '⚠️ still charged</a>')
+    elif i.active:
         when = f'next ~{_day(s.next_date, today)}'
     else:
         when = f'<span title="No charge since its due date">last {_day(s.last_date, today)}</span>'
@@ -290,8 +310,9 @@ def _cancelled(items, view, cat, token, today, opened):
     items = sorted(items, key=lambda i: i.series.last_date, reverse=True)
     saved = _sums(items, "yearly_cost")
     return (f'<details class="stack-fold"{" open" if any(i.anchor == opened for i in items) else ""}>'
-            f'<summary>🛑 Likely cancelled ({len(items)})</summary>'
-            '<p class="bkt-note">Charged regularly, then stopped in the last 6 months: no charge since its due date. '
+            f'<summary>🛑 Cancelled and likely cancelled ({len(items)})</summary>'
+            '<p class="bkt-note">Ones you marked cancelled, and ones that were charged regularly and then stopped in the '
+            'last 6 months: no charge since the due date. '
             f'If one is still active (a card change, a paused plan), it comes back on its next charge. '
             f'Together they were ≈ {saved} a year.</p>'
             + _table(items, view, cat, token, today, opened, grouped=False) + '</details>')
@@ -309,7 +330,7 @@ def info():
             'one either way.</li>'
             '<li>💸 A month and 📅 A year add up the active subscriptions at their latest price; a yearly one counts '
             'a twelfth a month.</li>'
-            '<li>🛑 <strong>Likely cancelled</strong>: a subscription whose charge is overdue (a monthly one gets a '
+            '<li>🛑 <strong>Cancelled</strong>: one you marked cancelled with Edit leaves the totals at once and warns if it is still charged. <strong>Likely cancelled</strong>: a subscription whose charge is overdue (a monthly one gets a '
             'missed month of grace), with its last charge in the last 6 months.</li>'
             '<li>Transfers and card payments are never listed. Owners follow the account (or the transaction’s own '
             'owner).</li></ul></details>')
@@ -347,7 +368,7 @@ def render(db, query, *, token, allowed_views, today):
     subs = [i for i in shown if i.is_sub and i.active]
     others = [i for i in shown if not i.is_sub and i.active]
     cutoff = today - timedelta(days=CANCELLED_DAYS)
-    cancelled = [i for i in shown if i.is_sub and not i.active and i.series.last_date >= cutoff]
+    cancelled = [i for i in shown if i.cancelled_on or (i.is_sub and not i.active and i.series.last_date >= cutoff)]
     notice = f'<p class="notice" role="alert">{escape(error)}</p>' if error else ""
     empty = ('<p class="bkt-empty">🔁 No subscriptions found yet. They show up once a charge has repeated (3 monthly '
              'charges, 2 yearly). Something missing? Mark it under Other recurring charges.</p>')
@@ -386,9 +407,16 @@ def post(db, data, *, allowed_views):
     group = data.get("group", "")
     if group and group not in GROUP_EMOJI:
         return back(error="group")
+    cancelled_on = data.get("cancelled_on", "").strip()
+    if cancelled_on:
+        try:
+            date.fromisoformat(cancelled_on)
+        except ValueError:
+            return back(error="cancelled")
     for field_name, limit in (("name", NAME_MAX), ("note", NOTE_MAX)):
         value = " ".join(data.get(field_name, "").split())
         if len(value) > limit or not value.isprintable():
             return back(error=field_name)
-    save_label(db, series, name=data.get("name", ""), note=data.get("note", ""), kind=kind, group=group)
+    save_label(db, series, name=data.get("name", ""), note=data.get("note", ""), kind=kind, group=group,
+               cancelled_on=cancelled_on)
     return back()
