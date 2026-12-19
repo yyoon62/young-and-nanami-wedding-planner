@@ -106,7 +106,7 @@ class Tabs(Fixture, unittest.TestCase):
                          html, re.S).group(1)
         self.assertEqual(re.findall(r'<input type="hidden" name="(\w+)" value="([^"]*)"', form),
                          [("period", "30d"), ("month", "2026-11"), ("from", ""), ("to", ""), ("view", "Young"),
-                          ("currency", "USD"), ("pending", "1"), ("cat", ""), ("review", ""), ("min", ""), ("flow", "")])
+                          ("currency", "USD"), ("pending", "1"), ("cat", ""), ("review", ""), ("min", ""), ("flow", ""), ("rec", "")])
         self.assertIn('<input type="search" name="q" value="shop"', form)
 
     def test_old_query_strings_still_work(self):

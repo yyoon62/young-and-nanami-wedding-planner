@@ -26,6 +26,7 @@ from tx_info import info_box, notes_html
 from tx_money import fmt, fmt_exact, sign_of
 from tx_periods import month_add, month_label, spending_comparison
 from logos import cached_logo, domain_for, fallback_svg
+from tx_recurring import Recurring, load_series
 from transactions import (CURRENCY, VIEWS, _midnight, category_context, edit_transaction, manual_index,
                           month_dates, period_snapshot, utc_date)
 from pathlib import Path
@@ -38,7 +39,7 @@ from tx_classifier import (enabled as classifier_enabled, get_setting, load_key,
 TRANSACTIONS = "/transactions"
 EDIT = TRANSACTIONS + "/edit"
 SYNC = TRANSACTIONS + "/sync"
-_FILTERS = ("period", "month", "from", "to", "view", "currency", "q", "pending", "cat", "review", "min", "flow")
+_FILTERS = ("period", "month", "from", "to", "view", "currency", "q", "pending", "cat", "review", "min", "flow", "rec")
 MAX_RANGE_MONTHS = 60
 MIN_AMOUNTS = ("", "500", "1000", "5000", "10000")        # "larger than" list filters; the list only, never the totals
 MAX_CAT_FILTER = 64          # categories chosen at once in the legend (more than there can be)
@@ -103,11 +104,11 @@ def _filters(data, allowed_views, default_month=None):
         if month_index(last) - month_index(first) >= MAX_RANGE_MONTHS:
             raise RouteProblem(400, f"Choose at most {MAX_RANGE_MONTHS} months.")
         month = ""
-    currency, q, pending, category, review, floor, flow = (data.get(k, default) for k, default in
-                                                           (("currency", ""), ("q", ""), ("pending", "1"), ("cat", ""),
-                                                            ("review", ""), ("min", ""), ("flow", "")))
+    currency, q, pending, category, review, floor, flow, rec = (data.get(k, default) for k, default in
+                                                                (("currency", ""), ("q", ""), ("pending", "1"), ("cat", ""),
+                                                                 ("review", ""), ("min", ""), ("flow", ""), ("rec", "")))
     if ((currency and not CURRENCY.fullmatch(currency)) or len(q) > 100
-            or (q and not q.isprintable()) or pending not in ("0", "1") or review not in ("", "1")
+            or (q and not q.isprintable()) or pending not in ("0", "1") or review not in ("", "1") or rec not in ("", "1")
             or floor not in MIN_AMOUNTS or flow not in FLOWS):
         raise RouteProblem(400, "Invalid transaction filter.")
     names = [n for n in category.splitlines() if n]      # several categories: one per line (a name has no newline)
@@ -115,7 +116,7 @@ def _filters(data, allowed_views, default_month=None):
         raise RouteProblem(400, "Invalid transaction filter.")
     category = "\n".join(dict.fromkeys(names))
     return {"period": period, "month": month, "from": first, "to": last, "view": view, "currency": currency,
-            "q": q, "pending": pending, "cat": category, "review": review, "min": floor, "flow": flow}
+            "q": q, "pending": pending, "cat": category, "review": review, "min": floor, "flow": flow, "rec": rec}
 
 
 def _hidden(data, **extra):
@@ -128,7 +129,7 @@ def _option(value, label, chosen):
 
 
 def _location(filters):
-    keep = {k: v for k, v in filters.items() if k not in ("month", "from", "to", "min", "flow") or v}
+    keep = {k: v for k, v in filters.items() if k not in ("month", "from", "to", "min", "flow", "rec") or v}
     if keep.get("month") or keep.get("from"):
         keep.pop("period", None)       # a month or a range of months decides; no period is written
     return TRANSACTIONS + "?" + urlencode(keep)
@@ -145,6 +146,19 @@ _ORIGIN = {"manual": "(set by you)", "rule": "(merchant rule)", "stamp": "(saved
 _FLOW_WORDS = {"Transfer (manual)": "marked as a transfer by you", "Transfer (merchant rule)": "transfer by merchant rule",
                "Transfer (category)": "transfer by category", "Matched transfer": "matched with its other side",
                "Review card credit": "card payment credit to confirm", "Pending": "pending"}
+
+
+_ONE_OFF_TIP = ("one-off charge: this merchant is Subscriptions, but that only applies to its repeat charges, "
+                "so this one shows as Shopping")
+
+
+def _recurring_label(r):
+    """The row's 🔁 mark (cadence, and when the next charge is expected), or ''."""
+    s = r.get("recurring")
+    if not s:
+        return ""
+    title = f"Recurring {s.cadence} charge · {len(s.rows)} so far · next expected around {s.next_date.isoformat()}"
+    return f'<span class="acct-sub tx-flow tx-recur" title="{escape(title)}">🔁 {escape(s.cadence)}</span>'
 
 
 def _flow_label(r):
@@ -308,8 +322,8 @@ def _category_cell(r, f, token, categories, *, up, opened, attempt, error):
     """The row's category chip + its popover (the menu itself is cloned from one <template> on open)."""
     can_rule = not r["pending"] and bool(r["merchant"])
     who = (r["clean_key"] or r["description"] or r["merchant"])[:40]
-    tip = " · ".join(x for x in ("Change category", _ORIGIN.get(r["category_source"]),
-                                 _FLOW_WORDS.get(r["flow"], "")) if x)
+    origin = (_ONE_OFF_TIP if r.get("one_off") else _ORIGIN.get(r["category_source"]))
+    tip = " · ".join(x for x in ("Change category", origin, _FLOW_WORDS.get(r["flow"], "")) if x)
     menu = (_pick_menu(f, token, categories, r["category"], row=r["row_id"], who=who, rule=can_rule,
                        attempt=attempt, error=error) if opened else "")
     return (f'<details class="inline-pop tx-pick{" up" if up else ""}"{" open" if opened else ""} '
@@ -476,6 +490,8 @@ def _row_listed(r, f, q, chosen):
         return False
     if f["flow"] and not _counted(r, f["flow"]):
         return False
+    if f.get("rec") == "1" and not r["recurring"]:
+        return False
     return f["review"] != "1" or r["flow"] == "Review card credit"
 
 
@@ -484,18 +500,19 @@ CASH_KINDS = frozenset(("checking", "savings", "saving", "cash", "credit card", 
 CHART_MONTHS, CHART_MAX_MONTHS = 12, 36
 
 
-def _cashflow(db, f, span, today, allowed_views, context):
+def _cashflow(db, f, span, today, allowed_views, context, recurring=None):
     """The Cash flows block(s): the open view over the last 12 months (longer if the open period reaches back further),
     filtered by the same list filters as the rows below, with the open period highlighted and every month a link."""
     this = today.replace(day=1)
     first = min(add_months(this, -(CHART_MONTHS - 1)), span.start.replace(day=1))
     first = max(first, add_months(this, -(CHART_MAX_MONTHS - 1)))
     wide = period_snapshot(db, first, today + timedelta(days=1), f["view"], show_pending=False,
-                           household_matching="Household" in allowed_views, context=context)
+                           household_matching="Household" in allowed_views, context=context, recurring=recurring)
     q, chosen = f["q"].casefold().strip(), {n.casefold() for n in _cats(f)}
     rows = [r for r in wide.rows if _row_listed(r, dict(f, review=""), q, chosen)]
     note = "; ".join(x for x in (f'search “{f["q"]}”' if f["q"] else "", ", ".join(_cats(f)),
-                                 f'larger than {f["min"]}' if f["min"] else "", _FLOW_NOTE.get(f["flow"], "")) if x)
+                                 f'larger than {f["min"]}' if f["min"] else "", _FLOW_NOTE.get(f["flow"], ""),
+                                 "recurring charges only" if f.get("rec") == "1" else "") if x)
     href = lambda key: _location(dict(f, month=key, **{"from": "", "to": ""}))
     range_href = _location(dict(f, month="", **{"from": "FROMMONTH", "to": "TOMONTH"}))   # dashboard.js fills in a dragged range
     out = ""
@@ -525,6 +542,67 @@ def _cashflow(db, f, span, today, allowed_views, context):
     return out
 
 
+def _recurring_toggle(f):
+    on = f["rec"] == "1"
+    return ('<nav class="owner-tabs tx-tabs" aria-label="Recurring">'
+            f'<a href="{escape(_location(dict(f, rec="" if on else "1")))}"{" aria-current=" + chr(34) + "page" + chr(34) if on else ""} '
+            f'title="{"Show every transaction" if on else "Only charges that repeat (subscriptions, bills, memberships)"}">'
+            '🔁 Recurring</a></nav>')
+
+
+RECURRING_DAYS = 400        # a yearly charge needs a year and a bit of history to show up
+
+
+def _recurring_panel(db, f, today, allowed_views, context, recurring):
+    """Every recurring charge seen in the last ~13 months in this view: how often, the latest amount (and a price
+    change), the cost per month, and when the next one is due (or that it seems to have stopped)."""
+    snap = period_snapshot(db, today - timedelta(days=RECURRING_DAYS), today + timedelta(days=1), f["view"],
+                           household_matching="Household" in allowed_views, context=context, recurring=recurring)
+    seen = {}
+    for r in snap.rows:
+        s = r["recurring"]
+        if s and not r["pending"] and (not f["currency"] or r["currency"] == f["currency"]):
+            seen.setdefault(id(s), (s, r))
+    if not seen:
+        return ""
+    items = sorted(seen.values(), key=lambda sr: (not sr[0].active(today), -sr[0].monthly_cost, sr[0].name.casefold()))
+    per_month = {}
+    lines = []
+    for s, r in items:
+        active = s.active(today)
+        currency = r["currency"]
+        if active:
+            per_month[currency] = per_month.get(currency, Decimal(0)) + s.monthly_cost
+        change = ""
+        if s.price_change:
+            up = s.price_change > 0
+            change = (f' <span class="{"amt-out" if up else "amt-in"}" title="The charge before was '
+                      f'{escape(fmt(s.previous_amount, currency))}">{"▲" if up else "▼"} was '
+                      f'{escape(fmt(s.previous_amount, currency))}</span>')
+        when = (f'next ~{s.next_date.isoformat()}' if active
+                else f'<span title="No charge since {s.last_date.isoformat()}; it may have been cancelled">'
+                     f'stopped? last {s.last_date.isoformat()}</span>')
+        href = _location(dict(f, q=s.name[:100], rec="1", period="1y", month="", cat="", flow="", min="",
+                              **{"from": "", "to": ""}))
+        lines.append(
+            f'<tr class="{"" if active else "tx-recur-off"}"><th scope="row"><a href="{escape(href)}">'
+            f'{escape(default_emoji(r["category"]))} {escape(s.name)}</a>'
+            f'<span class="acct-sub">{escape(r["nickname"])} · {escape(r["category"] or "Uncategorized")}</span></th>'
+            f'<td>{escape(s.cadence)}</td>'
+            f'<td class="num">{escape(fmt(s.amount, currency))}{change}</td>'
+            f'<td class="num">{escape(fmt(s.monthly_cost, currency))}</td><td>{when}</td></tr>')
+    total = " + ".join(f"{fmt(v, c)}/mo" for c, v in sorted(per_month.items())) or "none active"
+    active_count = sum(1 for s, _r in items if s.active(today))
+    return (f'<details class="tx-recurring"><summary><h3>🔁 Recurring charges</h3> '
+            f'<span class="acct-sub">{active_count} active · about {escape(total)}</span></summary>'
+            '<p class="acct-sub">Found from your history: the same merchant and account, a similar amount, at a regular '
+            'gap (3 charges for weekly or monthly, 2 for yearly). Subscriptions only applies to these; a one-off charge '
+            'at a subscription merchant shows as Shopping.</p>'
+            '<div class="table-wrap"><table class="acct-table tx-table tx-compact"><thead><tr><th>Charge</th>'
+            '<th>How often</th><th class="num">Latest</th><th class="num">Per month</th><th>When</th></tr></thead><tbody>'
+            + "".join(lines) + '</tbody></table></div></details>')
+
+
 def render_transactions(db, query, *, token, allowed_views, can_sync=False, today=None,
                         open_row=None, open_pick=None, attempt=None, error=None, logo_dir=None):
     """Return fragment for parent page()/send(); read DB in a single parent snapshot."""
@@ -535,9 +613,10 @@ def render_transactions(db, query, *, token, allowed_views, can_sync=False, toda
     if open_row is None and re.fullmatch(r"[1-9][0-9]{0,18}", data.get("edit", "")):
         open_row = int(data["edit"])        # the drawer is rendered only for this row: pages stay small
     context = category_context(db)
+    recurring = Recurring(load_series(db))
     span = resolve_span(f, today, earliest_date(db))
     snap = period_snapshot(db, span.start, span.end, f["view"], show_pending=f["pending"] == "1",
-                           household_matching="Household" in allowed_views, context=context)
+                           household_matching="Household" in allowed_views, context=context, recurring=recurring)
     categories, manual = list_categories(db), manual_index(db)
     attempt = attempt or {}
     currencies = sorted({r["currency"] for r in snap.coverage} | ({f["currency"]} - {""}))
@@ -554,7 +633,7 @@ def render_transactions(db, query, *, token, allowed_views, can_sync=False, toda
             f'<strong>{escape(month_label(f["month"]))}</strong>{next_link}</nav>')
     search = (stepper + '<div class="tx-bar">' + period_tabs(f, _location) + recent_months(f, _location, today) + month_picker(f, _location, TRANSACTIONS, _hidden, today)
               + view_tabs(f, allowed_views, _location) + currency_tabs(f, currencies, _location)
-              + pending_toggle(f, _location) + min_tabs(f, _location)
+              + pending_toggle(f, _location) + _recurring_toggle(f) + min_tabs(f, _location)
               + find_form(f, TRANSACTIONS, _hidden) + '</div>')
     sync = ""
     if can_sync and "Household" in allowed_views:
@@ -572,7 +651,7 @@ def render_transactions(db, query, *, token, allowed_views, can_sync=False, toda
         coverage.append(f'<li>{escape(r["institution"])} · {escape(r["nickname"])}'
                         f' ({escape(r["currency"])}) — {state}</li>')
     comparisons = period_comparisons(db, span, f["view"], household_matching="Household" in allowed_views,
-                                     today=today, context=context, snapshot=snap)
+                                     today=today, context=context, snapshot=snap, recurring=recurring)
     totals = []
     for currency, t in sorted(snap.totals.items()):
         totals.append(_summary_card(currency, t, comparisons[currency], f)
@@ -583,7 +662,8 @@ def render_transactions(db, query, *, token, allowed_views, can_sync=False, toda
         summary = '<div class="cards">' + "".join(totals) + "</div>" + notes_html()
     if not any(not r["pending"] for r in snap.rows) and totals:
         summary += '<p class="acct-sub">No posted transactions reported for this period in this view.</p>'
-    summary += _cashflow(db, f, span, today, allowed_views, context)   # the trend the one-period card can't show
+    summary += _cashflow(db, f, span, today, allowed_views, context, recurring)   # the trend the one-period card can't show
+    summary += _recurring_panel(db, f, today, allowed_views, context, recurring)
 
     rows = []
     q = f["q"].casefold().strip()
@@ -623,7 +703,7 @@ def render_transactions(db, query, *, token, allowed_views, can_sync=False, toda
             f'<span class="acct-sub tx-acct" title="SimpleFIN · {escape(r["institution"])} · {escape(r["nickname"])}">'
             f'{escape(r["nickname"])}</span></div></div></th>'
             + _owner_cell(r) +
-            f'<td class="cat-cell">{shown}{flow}{marker}</td>'
+            f'<td class="cat-cell">{shown}{flow}{_recurring_label(r)}{marker}</td>'
             f'<td class="num" title="{escape(r["currency"])}">{_amount(r)}</td>'
             f'<td class="act-cell">{edit}</td></tr>{drawer_row}')
     shared = (f'<form id="tx-act" method="post" action="{EDIT}" hidden>' + _hidden(f, token=token) + '</form>'
@@ -645,6 +725,8 @@ def render_transactions(db, query, *, token, allowed_views, can_sync=False, toda
     flow_chip = (f'<p class="filter-chip">Showing {_FLOW_CHIP[f["flow"]]} only · '
                  f'<a href="{escape(_location(dict(f, flow="", currency="")))}">Clear filter</a></p>'
                  if f["flow"] else "")
+    rec_chip = (f'<p class="filter-chip">Showing 🔁 recurring charges only · '
+                f'<a href="{escape(_location(dict(f, rec="")))}">Clear filter</a></p>' if f["rec"] == "1" else "")
     review_chip = (f'<p class="filter-chip">Showing card payments to confirm only · '
                    f'<a href="{escape(_location(dict(f, review="", currency="")))}">Clear filter</a></p>'
                    if f["review"] == "1" else "")
@@ -652,7 +734,7 @@ def render_transactions(db, query, *, token, allowed_views, can_sync=False, toda
         '<script defer src="/dashboard.js"></script>'
         '<section class="history" aria-labelledby="cash-flow"><h2 id="cash-flow">Monthly cash flow</h2>'
         + alert + moved + search + sync + '<div class="tx-tools">' + _auto_checkbox(db, f, token) + '</div>' + summary
-        + '</section><section><h2>Transactions</h2>' + cat_chip + flow_chip + review_chip + table
+        + '</section><section><h2>Transactions</h2>' + cat_chip + flow_chip + rec_chip + review_chip + table
         + info_box(coverage, can_sync=can_sync and "Household" in allowed_views,
                    categories_html=_categories_info(db, f, token)) + '</section>')
 
