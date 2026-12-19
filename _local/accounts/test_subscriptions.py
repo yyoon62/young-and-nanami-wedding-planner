@@ -159,31 +159,75 @@ class Page(Base, unittest.TestCase):
         self.assertIn('scope="colgroup">🔒 Security &amp; VPN', html)
         self.assertIn(">NordVPN</a>", html)
 
-    def test_the_chart_adds_up_every_subscription_charge_in_the_window(self):
-        html = self.html()
-        chart = html.split('<section class="sub-chart"', 1)[1].split("</section>", 1)[0]
-        # A year from Dec 1: Netflix 4 x 15.49, Disney+ 3 x 6.99, Spotify 4 x 10.99 (stopped, still money spent), Hulu 3 x 9.99.
-        # Rent and the unknown merchant are not subscriptions.
-        self.assertIn("<strong>$156.86</strong> since Dec 1, 2025", chart)
-        self.assertIn("Spent on subscriptions", chart)
-        self.assertIn("Nov 2026: $22.48 this month · $156.86 so far", chart)
-        self.assertIn('<path class="sub-line"', chart)
-        self.assertIn("<th scope=\"row\">Jun 2026</th>", chart)
+    def chart(self, query=""):
+        return self.html(query).split('<section class="sub-chart"', 1)[1].split("</section>", 1)[0]
 
-    def test_the_chart_range_and_filters(self):
-        short = self.html("range=6m")
+    def test_the_chart_adds_up_what_was_paid_and_what_is_still_to_come(self):
+        chart = self.chart()
+        # A year back from Dec 1: Netflix 4 x 15.49, Disney+ 3 x 6.99, Spotify 4 x 10.99 (stopped), Hulu 3 x 9.99.
+        self.assertIn("<strong>$156.86</strong> paid since Dec 1, 2025", chart)
+        # Six months ahead, only what is still paid: Netflix 6 x 15.49 and Disney+ 6 x 6.99 (Dec to May).
+        self.assertIn("<strong>≈ $134.88</strong> more by May 2027", chart)
+        self.assertIn("Nov 2026: $22.48 this month · $156.86 so far", chart)
+        self.assertIn("Dec 2026 (projected): $22.48 this month · $179.34 so far", chart)
+        self.assertIn('class="sub-today"', chart)
+        self.assertIn(">Today</text>", chart)
+        self.assertIn("projected", chart.split("<table", 1)[1])
+
+    def test_a_cancelled_or_stopped_subscription_is_not_projected(self):
+        self.post(row=str(self.row_of("NETFLIX.COM")), name="", note="", kind="auto", cancelled_on="2026-11-20")
+        chart = self.chart()
+        self.assertIn("<strong>≈ $41.94</strong> more by May 2027", chart)       # only Disney+; Spotify and Hulu stopped
+
+    def test_the_forecast_can_be_switched_off_or_extended(self):
+        off = self.chart("ahead=off")
+        self.assertNotIn("more by", off)
+        self.assertNotIn('class="sub-today"', off)
+        self.assertIn("<strong>≈ $269.76</strong> more by Nov 2027", self.chart("ahead=1y"))   # (15.49+6.99) x 12
+
+    def test_the_range_back(self):
+        short = self.chart("range=6m")
+        self.assertIn("<strong>$93.92</strong> paid since Jun 1, 2026", short)             # Hulu and most of Spotify drop out
         self.assertIn('aria-current="page">6M</a>', short)
-        self.assertIn("<strong>$93.92</strong> since Jun 1, 2026", short)             # Hulu and most of Spotify drop out
-        long = self.html("range=1y")
-        self.assertIn("since Dec 1, 2025", long)
-        self.assertIn("$9.99", long.split('<section class="sub-chart"', 1)[1])      # Hulu (Dec-Feb) counts in a year
-        streaming = self.html("cat=Streaming").split('<section class="sub-chart"', 1)[1].split("</section>", 1)[0]
-        self.assertNotIn("Spotify", streaming)
+
+    def test_the_chart_is_stacked_by_category_with_a_legend(self):
+        chart = self.chart("other=1")
+        self.assertEqual(chart.count('<polygon class="stack-band'), 2 * len(re.findall(r"<li><span class=\"stack-key", chart)))
+        for name in ("🎬 Streaming", "🎧 Music &amp; audio"):
+            self.assertIn(name, chart.split('<ul class="stack-legend"', 1)[1].split("</ul>", 1)[0])
+        self.assertNotIn('<ul class="stack-legend"', self.chart("cat=Streaming"))         # one category: no legend box
+
+    def test_other_recurring_charges_are_in_only_when_asked(self):
+        plain = self.chart()
+        self.assertIn("subscriptions only", plain)
+        full = self.chart("other=1")
+        self.assertNotIn("subscriptions only", full)
+        self.assertIn("<strong>$7,392.86</strong> paid", full)      # + rent 3 x 2,400 and the unknown $12 x 3
+        self.assertIn('aria-current="page" title="Also rent', full)
+
+    def test_the_chart_follows_the_filters_and_keeps_its_colours(self):
+        everything = self.chart("other=1")
+        only = self.chart("other=1&cat=Streaming")
+        self.assertIn("<strong>$112.90</strong> paid", only)                               # Netflix, Disney+ and Hulu only
+        colour = re.search(r'stack-band stack-c-(acct\d)"', only).group(1)
+        self.assertIn(f"stack-c-{colour}", everything)                                    # the same slot as in the full chart
+        self.assertIn("<strong>$135.89</strong> paid", self.chart("view=Young"))          # no Disney+ (Nanami's card)
+
+    def test_chart_settings_survive_clicks_elsewhere(self):
+        html = self.html("range=6m&ahead=off&other=1")
+        self.assertIn('href="/subscriptions?cat=Streaming&amp;range=6m&amp;ahead=off&amp;other=1"', html)
+        row = self.row_of("NETFLIX.COM")
+        drawer = self.html(f"range=6m&ahead=off&other=1&open={row}")
+        self.assertIn('<input type="hidden" name="range" value="6m">', drawer)
+        location = self.post(row=str(row), name="", note="", kind="auto", range="6m", ahead="off", other="1")
+        self.assertIn("range=6m&ahead=off&other=1", location)
         with self.assertRaises(ui.Problem):
             self.html("range=5y")
+        with self.assertRaises(ui.Problem):
+            self.html("ahead=forever")
 
-    def test_no_chart_without_charges(self):
-        self.assertNotIn("sub-chart", self.html("cat=Gaming"))
+    def test_nothing_to_chart(self):
+        self.assertIn("Nothing to chart for this selection yet.", self.chart("cat=Gaming"))
 
     def test_a_pair_at_another_price_at_the_same_merchant_is_not_a_double_of_this_one(self):
         self.put(("2026-11-05", "2026-11-08"), "-12.00", "NETFLIX.COM")   # two $12.00 buys, unlike Netflix's $15.49

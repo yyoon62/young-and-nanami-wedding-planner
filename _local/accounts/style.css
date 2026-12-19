@@ -1044,8 +1044,16 @@ tr.rate-change td { background: var(--warn-bg); color: var(--warn-text); font-si
 .sub-chart-head { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .8rem; }
 .sub-chart-head h3 { margin: 0; font-size: 1rem; flex: 1 1 auto; }
 .sub-chart-body { display: grid; grid-template-columns: 3.2rem minmax(0, 1fr); align-items: start; margin-top: .3rem; }
-.sub-plot { height: 200px; cursor: default; }
-.sub-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.sub-plot { height: 220px; cursor: default; }
+.sub-future { fill-opacity: .3; }
+.sub-today { stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 4 3; fill: none; }
+.sub-today-text { font-size: .74rem; fill: var(--text-muted); }
+.sub-endfuture { fill: var(--text-secondary); font-weight: 600; }
+.sub-dot-future { stroke-dasharray: 3 2; }
+.sub-chart-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; margin: .3rem 0 .2rem; }
+.sub-chart-ctl .acct-sub { margin-right: .5rem; }
+.sub-chart .stack-legend { margin: .3rem 0 .4rem; }
+@media (max-width: 40rem) { .sub-xmid { display: none; } }
 .sub-over { position: absolute; left: 0; top: 0; overflow: visible; }
 .sub-hit { fill: transparent; cursor: pointer; }
 .sub-dot { fill: var(--surface); stroke: var(--accent); stroke-width: 2; pointer-events: none; }

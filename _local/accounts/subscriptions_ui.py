@@ -207,10 +207,11 @@ def _history(i, today):
             + '</div>')
 
 
-def _drawer(i, view, cat, token, today):
+def _drawer(i, view, cat, token, today, keep):
     s = i.series
     hidden = "".join(f'<input type="hidden" name="{k}" value="{escape(str(v))}">'
-                     for k, v in (("token", token), ("view", view), ("cat", cat), ("action", "save"), ("row", i.anchor)))
+                     for k, v in (("token", token), ("view", view), ("cat", cat), ("action", "save"), ("row", i.anchor),
+                               *keep.items()))
     guess = guessed_name(s)
     return (f'<tr class="tx-drawer-row sub-drawer"><td colspan="{COLUMNS}"><div class="bkt-drawer-in">'
             f'<p class="bkt-note">Shows on your statement as “{escape(s.name)}”. '
@@ -228,14 +229,14 @@ def _drawer(i, view, cat, token, today):
             '<button class="bkt-go">💾 Save</button></form></div></td></tr>')
 
 
-def _row(i, view, cat, token, today, opened):
+def _row(i, view, cat, token, today, opened, keep):
     s, r = i.series, i.row
     c = r["currency"]
     if i.cancelled_on:
         late = i.charged_after_cancel
         when = f'🛑 cancelled {_day(i.cancelled_on, today)}'
         if late:
-            when += (f' <a class="amt-out" rel="nofollow" href="{escape(_link(view, cat=cat, open=i.anchor))}#sub-{i.anchor}" '
+            when += (f' <a class="amt-out" rel="nofollow" href="{escape(_link(view, cat=cat, open=i.anchor, **keep))}#sub-{i.anchor}" '
                      f'title="Charged again on {late[-1][0]:%b} {late[-1][0].day}, after you cancelled">'
                      '⚠️ still charged</a>')
     elif i.active:
@@ -251,8 +252,8 @@ def _row(i, view, cat, token, today, opened):
     owner = ("🤝 " if r["eff_owner"] == "Joint" else "👤 ") + escape(r["eff_owner"])
     unsure = ("" if i.named or i.note else
               ' <span class="acct-sub" title="Open Edit to name it or say what it is">✏️ name it?</span>')
-    open_href = f'{_link(view, cat=cat, open=i.anchor)}#sub-{i.anchor}'
-    close_href = f'{_link(view, cat=cat)}#sub-{i.anchor}'
+    open_href = f'{_link(view, cat=cat, open=i.anchor, **keep)}#sub-{i.anchor}'
+    close_href = f'{_link(view, cat=cat, **keep)}#sub-{i.anchor}'
     if opened:
         edit = f'<a class="sec-chip tx-edit" title="Close" href="{escape(close_href)}">Close</a>'
     else:
@@ -276,10 +277,10 @@ def _row(i, view, cat, token, today, opened):
            f'<td class="num" title="Cost a month">{_money(s.monthly_cost, c)}</td>'
            f'<td class="date-cell">{when}</td>'
            f'<td class="act-cell">{edit}</td></tr>')
-    return row + (_drawer(i, view, cat, token, today) if opened else "")
+    return row + (_drawer(i, view, cat, token, today, keep) if opened else "")
 
 
-def _table(items, view, cat, token, today, opened, grouped=True):
+def _table(items, view, cat, token, today, opened, keep, grouped=True):
     """The Transactions-style table; with `grouped` a header row per category (in the page's category order)."""
     if not items:
         return ""
@@ -293,21 +294,21 @@ def _table(items, view, cat, token, today, opened, grouped=True):
         if group:
             body.append(f'<tr class="sub-group"><th colspan="{COLUMNS}" scope="colgroup">{emoji} {escape(group)}'
                         f' <span class="acct-sub">{len(part)} · {_sums(part, "monthly_cost")}/mo</span></th></tr>')
-        body.extend(_row(i, view, cat, token, today, i.anchor == opened) for i in part)
+        body.extend(_row(i, view, cat, token, today, i.anchor == opened, keep) for i in part)
     return ('<div class="table-wrap tx-wrap"><table class="acct-table tx-table tx-compact sub-table">'
             + head + "<tbody>" + "".join(body) + "</tbody></table></div>")
 
 
-def _chip_nav(items, view, cat):
+def _chip_nav(items, view, cat, keep):
     """Category chips: All, then each category that has something, with how many."""
     counts = {g: sum(1 for i in items if i.group == g) for g, _e in GROUPS}
-    links = [f'<a href="{escape(_link(view))}"{" aria-current=" + chr(34) + "page" + chr(34) if not cat else ""}>All</a>']
-    links += [f'<a href="{escape(_link(view, cat=g))}"{" aria-current=" + chr(34) + "page" + chr(34) if g == cat else ""}>'
+    links = [f'<a href="{escape(_link(view, **keep))}"{" aria-current=" + chr(34) + "page" + chr(34) if not cat else ""}>All</a>']
+    links += [f'<a href="{escape(_link(view, cat=g, **keep))}"{" aria-current=" + chr(34) + "page" + chr(34) if g == cat else ""}>'
               f'{e} {escape(g)} <span class="acct-sub">{counts[g]}</span></a>' for g, e in GROUPS if counts[g] or g == cat]
     return f'<nav class="owner-tabs tx-tabs sub-cats" aria-label="Category">{"".join(links)}</nav>'
 
 
-def _cancelled(items, view, cat, token, today, opened):
+def _cancelled(items, view, cat, token, today, opened, keep):
     if not items:
         return ""
     items = sorted(items, key=lambda i: i.series.last_date, reverse=True)
@@ -318,7 +319,7 @@ def _cancelled(items, view, cat, token, today, opened):
             'last 6 months: no charge since the due date. '
             f'If one is still active (a card change, a paused plan), it comes back on its next charge. '
             f'Together they were ≈ {saved} a year.</p>'
-            + _table(items, view, cat, token, today, opened, grouped=False) + '</details>')
+            + _table(items, view, cat, token, today, opened, keep, grouped=False) + '</details>')
 
 
 def info():
@@ -339,16 +340,39 @@ def info():
             'owner).</li></ul></details>')
 
 
-def _tabs(view, allowed_views):
+def _tabs(view, allowed_views, keep):
     return ('<div class="top-bar bkt-top"><nav class="owner-tabs" aria-label="Whose subscriptions">' + "".join(
-        f'<a href="{escape(_link(v))}"' + (' aria-current="page"' if v == view else "") + f'>{v}</a>'
+        f'<a href="{escape(_link(v, **keep))}"' + (' aria-current="page"' if v == view else "") + f'>{v}</a>'
         for v in VIEWS if v in allowed_views) + '</nav></div>')
+
+
+def chart_options(data):
+    """(range, ahead, other) from a query or form dict; Problem on anything unknown."""
+    range_key = data.get("range", subscriptions_chart.DEFAULT_RANGE)
+    ahead_key = data.get("ahead", subscriptions_chart.DEFAULT_AHEAD)
+    other = data.get("other", "")
+    if (range_key not in {k for k, _l, _m in subscriptions_chart.RANGES}
+            or ahead_key not in {k for k, _l, _m in subscriptions_chart.AHEAD} or other not in ("", "1")):
+        raise Problem(400, "Unknown chart option.")
+    return range_key, ahead_key, other == "1"
+
+
+def chart_keep(range_key, ahead_key, other_on):
+    """The chart settings that differ from the defaults, as link/form fields (so a click elsewhere keeps them)."""
+    keep = {}
+    if range_key != subscriptions_chart.DEFAULT_RANGE:
+        keep["range"] = range_key
+    if ahead_key != subscriptions_chart.DEFAULT_AHEAD:
+        keep["ahead"] = ahead_key
+    if other_on:
+        keep["other"] = "1"
+    return keep
 
 
 def _params(query):
     pairs = parse_qsl(query or "", keep_blank_values=True)
     data = dict(pairs)
-    if len(data) != len(pairs) or set(data) - {"view", "open", "error", "cat", "range"}:
+    if len(data) != len(pairs) or set(data) - {"view", "open", "error", "cat", "range", "ahead", "other"}:
         raise Problem(400, "Invalid subscriptions link.")
     return data
 
@@ -364,9 +388,8 @@ def render(db, query, *, token, allowed_views, today):
     cat = data.get("cat", "")
     if cat and cat not in GROUP_EMOJI:
         raise Problem(400, "Unknown category.")
-    range_key = data.get("range", subscriptions_chart.DEFAULT_RANGE)
-    if range_key not in {k for k, _l, _m in subscriptions_chart.RANGES}:
-        raise Problem(400, "Unknown chart range.")
+    range_key, ahead_key, other_on = chart_options(data)
+    keep = chart_keep(range_key, ahead_key, other_on)
     opened = int(data["open"]) if data.get("open", "").isdigit() and len(data["open"]) < 19 else None
     error = ERRORS.get(data.get("error", ""))
     everything = gather(db, view, today, household_matching="Household" in allowed_views)
@@ -384,16 +407,22 @@ def render(db, query, *, token, allowed_views, today):
                       f'<summary>🧾 Other recurring charges ({len(others)})</summary>'
                       '<p class="bkt-note">Regular charges that are not subscriptions: rent, a gym, insurance, a phone '
                       'bill. Open Edit to move one to Subscriptions.</p>'
-                      + _table(others, view, cat, token, today, opened) + '</details>')
-    chips = _chip_nav([i for i in everything if (i.is_sub and i.active) or not i.is_sub or i.group == cat], view, cat)
-    return (_tabs(view, allowed_views) + notice
+                      + _table(others, view, cat, token, today, opened, keep) + '</details>')
+    chips = _chip_nav([i for i in everything if (i.is_sub and i.active) or not i.is_sub or i.group == cat], view, cat, keep)
+
+    def chart_links(**changes):
+        merged = {**keep, **{k: v for k, v in changes.items()}}
+        defaults = {"range": subscriptions_chart.DEFAULT_RANGE, "ahead": subscriptions_chart.DEFAULT_AHEAD, "other": ""}
+        return _link(view, cat=cat, **{k: v for k, v in merged.items() if v != defaults.get(k)})
+
+    eligible = [i for i in everything if i.is_sub or other_on]
+    chart = subscriptions_chart.render(eligible, [i for i in eligible if not cat or i.group == cat], today, range_key,
+                                       ahead_key, chart_links, other_on=other_on)
+    return (_tabs(view, allowed_views, keep) + notice
             + '<section class="subs" aria-labelledby="subs-heading"><h2 id="subs-heading" class="sr">Subscriptions</h2>'
-            + _tiles(subs, others)
-            + subscriptions_chart.render([i for i in shown if i.is_sub], today, range_key,
-                                         lambda k: _link(view, cat=cat, range=k if k != subscriptions_chart.DEFAULT_RANGE else ""))
-            + chips
-            + (_table(subs, view, cat, token, today, opened) or empty) + other_fold
-            + _cancelled(cancelled, view, cat, token, today, opened) + info() + '</section>')
+            + _tiles(subs, others) + chart + chips
+            + (_table(subs, view, cat, token, today, opened, keep) or empty) + other_fold
+            + _cancelled(cancelled, view, cat, token, today, opened, keep) + info() + '</section>')
 
 
 def post(db, data, *, allowed_views):
@@ -406,10 +435,11 @@ def post(db, data, *, allowed_views):
     row = int(data["row"])
     cat = data.get("cat", "")
     cat = cat if cat in GROUP_EMOJI else ""
+    keep = chart_keep(*chart_options(data))
     series = Recurring(load_series(db)).by_row.get(row)
     if series is None:
-        return _link(view, cat=cat, error="gone")
-    back = lambda **extra: _link(view, cat=cat, open=row, **extra) + f"#sub-{row}"
+        return _link(view, cat=cat, error="gone", **keep)
+    back = lambda **extra: _link(view, cat=cat, open=row, **keep, **extra) + f"#sub-{row}"
     kind = data.get("kind", "auto")
     if kind not in KINDS:
         return back(error="kind")
