@@ -415,3 +415,5 @@ footer{font-size:12px;color:var(--muted);text-align:center;padding:var(--s5) var
 .bfee{font-size:13px;white-space:nowrap;margin-top:4px}
 .blbl{font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
 @media (min-width:700px){.btools{grid-template-columns:repeat(4,1fr)}}
+.bseason{font-size:12px;color:var(--muted)}
+.bseason.lim{color:var(--gold-ink)}

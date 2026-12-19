@@ -301,7 +301,8 @@
     b.appendChild(head);
     b.appendChild(el("p", "loc", v.location + " · " + v.type));
     var f = el("div", "facts");
-    [["Site fee", v.siteFee, "fact"], ["Est. total (80 guests)", v.estimate, "fact est"]].forEach(function (kv) {
+    [["Site fee", v.siteFee, "fact"], ["Est. total (80 guests)", v.estimate, "fact est"], ["Season", v.season, "fact"]].forEach(function (kv) {
+      if (!kv[1]) return;
       var d = el("div", kv[2]); d.appendChild(el("span", "k", kv[0]));
       if (kv[2] === "fact est") {
         var sp = splitEst(kv[1]);
@@ -875,6 +876,7 @@
       if (v.setting) tags.appendChild(el("span", "btag set", v.setting));
       if (v.scene) tags.appendChild(el("span", "btag scene", v.scene));
       main.appendChild(tags);
+      if (v.season) main.appendChild(el("span", "bseason" + (/^Year-round$/.test(v.season) ? "" : " lim"), "Season: " + v.season));
       var vs = el("div", "bvotes");
       PEOPLE.forEach(function (p) { vs.appendChild(votePill(get(v.slug, p).vote, p + ": ")); });
       main.appendChild(vs);
