@@ -9,6 +9,9 @@ classifier) only sticks to charges in a series; a one-off charge at that merchan
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
+import re
+import sqlite3
+import unicodedata
 
 from tx_categories import clean_merchant, is_transfer_category
 
@@ -25,7 +28,8 @@ SAME_PRICE = Decimal("0.005")       # a subscription charges the same amount eac
 SAME_CENTS = Decimal("0.05")
 PRICE_STEP = Decimal("0.30")        # ... except one price change of up to 30%, once 3 charges set the price
 PENDING_DRIFT = Decimal("0.30")     # a pending charge near the due date, within 30% of the latest amount
-MONTH = Decimal("30.44")
+PER_YEAR = {"weekly": Decimal("365.25") / 7, "every 2 weeks": Decimal("365.25") / 14, "monthly": Decimal(12),
+            "quarterly": Decimal(4), "yearly": Decimal(1)}
 
 
 @dataclass
@@ -64,12 +68,12 @@ class Series:
         return today <= self.next_date + timedelta(days=late)
 
     @property
-    def monthly_cost(self):
-        return (self.amount * MONTH / Decimal(str(self.period))).quantize(Decimal("0.01"))
+    def yearly_cost(self):
+        return (self.amount * PER_YEAR[self.cadence]).quantize(Decimal("0.01"))
 
     @property
-    def yearly_cost(self):
-        return (self.amount * Decimal("365.25") / Decimal(str(self.period))).quantize(Decimal("0.01"))
+    def monthly_cost(self):
+        return (self.amount * PER_YEAR[self.cadence] / 12).quantize(Decimal("0.01"))
 
 
 def _close(a, b, drift):
@@ -217,3 +221,96 @@ def one_off_category(row, category, source, canon):
     except (InvalidOperation, TypeError):
         return category, False
     return canon.get(ONE_OFF.casefold(), ONE_OFF), True
+
+
+# ---------------------------------------------------------------- names and your labels (the Subscriptions tab)
+# Well-known services, matched on the description text (casefolded). First match wins; order specific ones first.
+KNOWN = (
+    (r"netflix", "Netflix"), (r"spotify", "Spotify"), (r"hulu", "Hulu"), (r"disney ?plus|disney\+|disneyplus", "Disney+"),
+    (r"\bhbo\b|hbo ?max|\bmax\.com", "Max"), (r"peacock", "Peacock"), (r"paramount", "Paramount+"),
+    (r"youtube|google \*?yt", "YouTube Premium"), (r"apple ?tv", "Apple TV+"), (r"apple ?music", "Apple Music"),
+    (r"icloud", "iCloud+"), (r"apple\.com|itunes", "Apple (App Store / iCloud)"),
+    (r"google ?one|google \*?storage", "Google One"), (r"google \*?play", "Google Play"),
+    (r"prime ?video", "Prime Video"), (r"amazon prime|amzn prime|prime membership", "Amazon Prime"),
+    (r"kindle unl", "Kindle Unlimited"), (r"audible", "Audible"), (r"crunchyroll", "Crunchyroll"),
+    (r"nytimes|ny ?times|new york times", "New York Times"), (r"\bwsj\b|wall street j", "Wall Street Journal"),
+    (r"washington ?post|washpost", "Washington Post"), (r"economist", "The Economist"), (r"substack", "Substack"),
+    (r"patreon", "Patreon"), (r"openai|chatgpt", "ChatGPT"), (r"anthropic|claude\.ai", "Claude"),
+    (r"github", "GitHub"), (r"adobe", "Adobe"), (r"microsoft|msft|xbox", "Microsoft"), (r"dropbox", "Dropbox"),
+    (r"1password", "1Password"), (r"notion", "Notion"), (r"duolingo", "Duolingo"), (r"headspace", "Headspace"),
+    (r"\bcalm\b", "Calm"), (r"peloton", "Peloton"), (r"strava", "Strava"), (r"classpass", "ClassPass"),
+    (r"equinox", "Equinox"), (r"planet ?fitness", "Planet Fitness"), (r"playstation|sony ?ie|\bpsn\b", "PlayStation Plus"),
+    (r"nintendo", "Nintendo"), (r"steam", "Steam"), (r"t-?mobile", "T-Mobile"), (r"verizon", "Verizon"),
+    (r"\bat ?& ?t\b|\batt\b", "AT&T"), (r"mint ?mobile", "Mint Mobile"), (r"google ?fi\b", "Google Fi"),
+    (r"spectrum", "Spectrum"), (r"xfinity|comcast", "Xfinity"), (r"zoom\.us|\bzoom\b", "Zoom"),
+    (r"linkedin", "LinkedIn"), (r"uber ?one", "Uber One"), (r"dashpass|doordash", "DoorDash"),
+    (r"instacart", "Instacart+"), (r"costco", "Costco membership"), (r"walmart\+|walmart plus", "Walmart+"),
+)
+_KNOWN = tuple((re.compile(pattern), name) for pattern, name in KNOWN)
+NAME_MAX, NOTE_MAX = 40, 120
+KINDS = ("auto", "sub", "other")
+
+
+def known_name(text):
+    """A well-known service's name for a description, or ''."""
+    folded = unicodedata.normalize("NFKC", text or "").casefold()
+    return next((name for pattern, name in _KNOWN if pattern.search(folded)), "")
+
+
+def guessed_name(series):
+    """The name to show before you give one: a well-known service, else the cleaned merchant in title case."""
+    return known_name(series.name) or known_name(series.key[3]) or series.key[3].title()
+
+
+def install(db):
+    """Your names, notes and 'is this a subscription' choices, per merchant series and price (additive, idempotent)."""
+    db.execute("""CREATE TABLE IF NOT EXISTS subscription_labels (
+        account_id INTEGER NOT NULL, source TEXT NOT NULL, currency TEXT NOT NULL, clean_key TEXT NOT NULL,
+        amount TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
+        kind TEXT NOT NULL DEFAULT 'auto' CHECK(kind IN ('auto','sub','other')),
+        PRIMARY KEY(account_id, source, currency, clean_key, amount))""")
+
+
+def load_labels(db):
+    """{(account, source, currency, key): [(Decimal amount, name, note, kind)]}; empty before install."""
+    found = {}
+    try:
+        cursor = db.execute("SELECT account_id, source, currency, clean_key, amount, name, note, kind FROM subscription_labels")
+    except sqlite3.OperationalError:
+        return found
+    for account, source, currency, key, amount, name, note, kind in cursor:
+        found.setdefault((account, source, currency, key), []).append((Decimal(amount), name, note, kind))
+    return found
+
+
+def label_of(series, labels):
+    """Your label for a series: the one saved at any price the series has charged (so a price change keeps it)."""
+    amounts = {a for _d, a, _r in series.rows}
+    hits = [item for item in labels.get(series.key, ()) if item[0] in amounts]
+    if not hits:
+        return None
+    return max(hits, key=lambda item: item[0] == series.amount)       # the current price's label first
+
+
+def clean_text(value, limit):
+    """Printable single-line text up to `limit` characters; ValueError otherwise."""
+    if not isinstance(value, str):
+        raise ValueError("text")
+    value = " ".join(unicodedata.normalize("NFKC", value).split())
+    if len(value) > limit or not value.isprintable():
+        raise ValueError("text")
+    return value
+
+
+def save_label(db, series, *, name, note, kind):
+    """Store your label at the series' current price (older labels of the same series are replaced)."""
+    if kind not in KINDS:
+        raise ValueError("kind")
+    name, note = clean_text(name, NAME_MAX), clean_text(note, NOTE_MAX)
+    account, source, currency, key = series.key
+    amounts = sorted({str(a) for _d, a, _r in series.rows})
+    db.execute(f"""DELETE FROM subscription_labels WHERE account_id=? AND source=? AND currency=? AND clean_key=?
+                   AND amount IN ({",".join("?" * len(amounts))})""", (account, source, currency, key, *amounts))
+    if name or note or kind != "auto":
+        db.execute("""INSERT INTO subscription_labels (account_id, source, currency, clean_key, amount, name, note, kind)
+                      VALUES (?,?,?,?,?,?,?,?)""", (account, source, currency, key, str(series.amount), name, note, kind))

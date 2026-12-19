@@ -149,15 +149,10 @@ class Page(Rows, unittest.TestCase):
         self.assertNotIn("$249.00", table)
         self.assertIn("Showing 🔁 recurring charges only", html)
 
-    def test_the_panel_lists_active_first_with_the_monthly_total(self):
-        html = self.html()
-        panel = html.split('<details class="tx-recurring">', 1)[1].split("</details>", 1)[0]
-        self.assertIn("1 active · about $10.99/mo", panel)
-        self.assertLess(panel.index("APPLE.COM BILL"), panel.index("OLDSTREAM"))
-        self.assertIn("next ~2026-11-03", panel)
-        self.assertIn("stopped? last 2026-07-02", panel)
-        self.assertNotIn("BOOKSHOP", panel)
-
+    def test_the_recurring_filter_links_to_the_subscriptions_tab(self):
+        self.assertIn('<a href="/subscriptions">See them on Subscriptions</a>', self.html("period=90d&rec=1"))
+        self.assertIn('<a href="/subscriptions?view=Young">See them on Subscriptions</a>',
+                      self.html("period=90d&rec=1&view=Young"))
 
 if __name__ == "__main__":
     unittest.main()

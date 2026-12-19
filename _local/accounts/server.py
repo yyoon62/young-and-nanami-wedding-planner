@@ -32,6 +32,7 @@ import buckets_ui
 import net_marks
 import scenarios_store
 import scenarios_ui
+import subscriptions_ui
 import terms_ui
 from projections_ui import projection_post, projection_redirect
 from transactions import install_transactions, sync_transactions
@@ -136,7 +137,7 @@ def init_db(path):
         install_terms(db)
 
 
-NAV = (("/", "Accounts"), ("/transactions", "Transactions"), ("/buckets", "Buckets"))
+NAV = (("/", "Accounts"), ("/transactions", "Transactions"), ("/subscriptions", "Subscriptions"), ("/buckets", "Buckets"))
 
 
 def nav(current=None):
@@ -514,6 +515,7 @@ class Handler(BaseHTTPRequestHandler):
         if kind.startswith("text/html") and not signin:
             if self.server.auth and not getattr(self.server, "transactions", False):
                 text = text.replace('<a href="/transactions">Transactions</a>', "", 1)
+                text = text.replace('<a href="/subscriptions">Subscriptions</a>', "", 1)
             text = text.replace("<main>", "<main>" + mode_banner(self.server), 1)
             theme = self.theme()
             if theme != "auto":
@@ -828,6 +830,17 @@ class Handler(BaseHTTPRequestHandler):
                                                   current=TX_PATH, heading="Transactions"))
             banner = "".join(f'<p class="notice" role="status">{escape(n)}</p>' for n in notices)
             return self.send(200, page(banner + body, current=TX_PATH, heading="Transactions"), scripts=True)
+        if path == subscriptions_ui.PATH and self.tx_enabled():
+            try:
+                with closing(sqlite3.connect(self.server.db)) as db:
+                    db.row_factory = sqlite3.Row
+                    db.execute("BEGIN")
+                    body = subscriptions_ui.render(db, urlsplit(self.path).query, token=self.token,
+                                                   allowed_views={"Household", *PEOPLE}, today=date.today())
+            except subscriptions_ui.Problem as exc:
+                return self.send(exc.status, page(f'<p class="notice" role="alert">{escape(str(exc))}</p>',
+                                                  current=subscriptions_ui.PATH, heading="Subscriptions"))
+            return self.send(200, page(body, current=subscriptions_ui.PATH, heading="Subscriptions"))
         if path == "/new":
             return self.send(200, form({"currency": "USD", "asof": str(date.today()), "owner": "Unspecified",
                                         "update_method": DEFAULT_METHOD}, path, self.token))
@@ -914,6 +927,27 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reject(exc)
             status, body, location = buckets_ui.post(self.server.db, data, PEOPLE, places=places, today=date.today())
             return self.send(status, body, location=location)
+        if self.path == subscriptions_ui.PATH and self.tx_enabled():
+            if not self.server.auth:
+                try:
+                    data = self.read_form(8192)
+                    self.require_csrf(data)
+                except Rejected as exc:
+                    return self.reject(exc)
+            try:
+                with closing(sqlite3.connect(self.server.db, isolation_level=None)) as db:
+                    db.row_factory = sqlite3.Row
+                    db.execute("BEGIN IMMEDIATE")
+                    try:
+                        location = subscriptions_ui.post(db, data, allowed_views={"Household", *PEOPLE})
+                        db.execute("COMMIT")
+                    except BaseException:
+                        db.execute("ROLLBACK")
+                        raise
+            except subscriptions_ui.Problem as exc:
+                return self.send(exc.status, page(f'<p class="notice" role="alert">{escape(str(exc))}</p>',
+                                                  current=subscriptions_ui.PATH, heading="Subscriptions"))
+            return self.send(303, "", location=location)
         if self.path == "/projections":
             if not self.server.auth:
                 try:

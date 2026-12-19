@@ -52,7 +52,7 @@ class Base(unittest.TestCase):
 class Page(Base):
     def test_own_page_in_the_top_nav_and_empty_state_opens_new_form(self):
         body = self.get()
-        self.assertIn('<a href="/transactions">Transactions</a><a href="/buckets" aria-current="page">Buckets</a>', body)
+        self.assertIn('<a href="/subscriptions">Subscriptions</a><a href="/buckets" aria-current="page">Buckets</a>', body)
         self.assertIn("<h1>Buckets</h1>", body)
         self.assertNotIn('id="net-worth"', body)             # no accounts table or net-worth tabs on this page
         self.assertNotIn("Edit</a>", body)

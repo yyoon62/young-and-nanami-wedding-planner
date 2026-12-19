@@ -1028,9 +1028,9 @@ tr.rate-change td { background: var(--warn-bg); color: var(--warn-text); font-si
 .sv-plot { touch-action: pan-y; -webkit-user-select: none; user-select: none; }
 .sv-col { -webkit-user-drag: none; }
 @media (max-width: 30rem) { .sv-tile-v { font-size: 1.15rem; } .sv-tile { padding: .4rem .5rem; } }
-/* 🔁 Recurring charges panel (Transactions) */
-.tx-recurring { margin: 1rem 0; }
-.tx-recurring > summary { cursor: pointer; }
-.tx-recurring > summary h3 { display: inline; font-size: 1rem; margin: 0 .4rem 0 0; }
-.tx-recurring th .acct-sub { display: block; }
-.tx-recurring .tx-recur-off { opacity: .55; }
+/* 🔁 Subscriptions page (cards in the Buckets look) */
+.sub-card { border-left-color: var(--accent); }
+.sub-card.sub-other { border-left-color: var(--border-strong); }
+.sub-desc { margin: .1rem 0 .2rem; font-size: .88rem; color: var(--text); }
+.subs .bkt-done li span { min-width: 0; overflow-wrap: anywhere; }
+.subs .bkt-done .button { min-height: 32px; padding: .15rem .75rem; border-radius: 999px; margin: 0; font-size: .84rem; }
