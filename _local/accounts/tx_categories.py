@@ -1,10 +1,11 @@
 """Transaction categories, the shared cleaned merchant key and read-time category precedence.
 
 Precedence (effective category, never stored on rows): manual row edit > live user
-merchant rule > legacy stamp > built-in default (positive payroll = Income) > classifier cache > none. Classifier output lives only in
+merchant rule > legacy stamp > built-in default (positive payroll = Income, card payment, obvious merchants) > classifier cache > none. Classifier output lives only in
 `classifier_cache`; it is never written onto `account_transactions`.
 """
 from decimal import Decimal, InvalidOperation
+from tx_merchant_defaults import default_category
 from tx_transfers import names_card_issuer
 import re
 import unicodedata
@@ -209,6 +210,9 @@ def resolve(row, rules, cache, canon, issuers=()):
         return canon.get(INCOME.casefold(), INCOME), "default"
     if issuers and names_card_issuer(row, issuers):
         return canon.get("card payment", "Card payment"), "default"
+    known = default_category(key)
+    if known:
+        return canon.get(known.casefold(), known), "default"
     hit = cache.get(key) if key else None
     if hit:
         category, status = hit[0], hit[1]

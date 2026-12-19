@@ -230,10 +230,10 @@ class Recurring:
 
 
 def one_off_category(row, category, source, canon):
-    """The category to show for a row: Subscriptions from a merchant-level source (rule, saved stamp, classifier) stays
+    """The category to show for a row: Subscriptions from a merchant-level source (rule, saved stamp, built-in default, classifier) stays
     only on charges in a recurring series; a one-off charge shows as Shopping. A manual choice, a credit, or any other
     category is returned unchanged. Returns (category, True when it was moved)."""
-    if source not in ("rule", "stamp", "suggested") or not category or category.casefold() != SUBSCRIPTIONS.casefold():
+    if source not in ("rule", "stamp", "default", "suggested") or not category or category.casefold() != SUBSCRIPTIONS.casefold():
         return category, False
     if row.get("recurring") is not None:
         return category, False
