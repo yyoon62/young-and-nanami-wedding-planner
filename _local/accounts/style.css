@@ -1028,9 +1028,12 @@ tr.rate-change td { background: var(--warn-bg); color: var(--warn-text); font-si
 .sv-plot { touch-action: pan-y; -webkit-user-select: none; user-select: none; }
 .sv-col { -webkit-user-drag: none; }
 @media (max-width: 30rem) { .sv-tile-v { font-size: 1.15rem; } .sv-tile { padding: .4rem .5rem; } }
-/* 🔁 Subscriptions page (cards in the Buckets look) */
-.sub-card { border-left-color: var(--accent); }
-.sub-card.sub-other { border-left-color: var(--border-strong); }
-.sub-desc { margin: .1rem 0 .2rem; font-size: .88rem; color: var(--text); }
-.subs .bkt-done li span { min-width: 0; overflow-wrap: anywhere; }
-.subs .bkt-done .button { min-height: 32px; padding: .15rem .75rem; border-radius: 999px; margin: 0; font-size: .84rem; }
+/* 🔁 Subscriptions page (a Transactions-style list, grouped by category) */
+.sub-table th.acct-cell { width: 38%; }
+.sub-table tr.sub-group > th { text-align: left; background: var(--surface-alt); font-size: .9rem; padding: .4rem .5rem; border-top: 1px solid var(--border); }
+.sub-table tr.sub-group .acct-sub { margin-left: .4rem; font-weight: 400; }
+.sub-table tr.tx-recur-off { opacity: .6; }
+.sub-table .sub-drawer .bkt-form { max-width: 40rem; }
+.sub-table .sub-drawer select { margin: 0; min-height: 36px; max-width: 100%; }
+.sub-cats { margin: .5rem 0; flex-wrap: wrap; }
+.sub-cats .acct-sub { margin-left: .15rem; }

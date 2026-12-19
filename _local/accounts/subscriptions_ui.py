@@ -1,11 +1,13 @@
 """Subscriptions page (/subscriptions, next to Transactions): every recurring charge, found from the transactions.
 
-Server-rendered and JavaScript-free, in the Buckets look: three tiles (active · a month · a year), one card per active
-subscription (name, price and how often, next charge, account, your note), a fold of other recurring charges (rent,
-gym, phone… whatever is not a subscription), a fold of subscriptions that seem to have stopped in the last 6 months,
-and a short how-it-works. A card's Manage drawer names or describes it and says whether it is a subscription; that is
-one small POST to /subscriptions (the server checks the page token, or session + exact origin + CSRF on the host),
-stored per merchant series in `subscription_labels`. Detection itself: tx_recurring (read time, nothing stored).
+Server-rendered and JavaScript-free, laid out like the Transactions list: three tiles (active · a month · a year), category
+chips (Streaming, Cloud & storage… your own list, guessed from the service and changeable), then one compact table
+with a header row per category (count and cost a month) and one row per subscription (emoji, name, account and owner, how
+often, price, cost a month, next charge, Edit). Folds hold other recurring charges (rent, gym, phone…), subscriptions
+that seem to have stopped in the last 6 months, and a short how-it-works. Edit opens a drawer row under the charge: name,
+description, category and whether it is a subscription; one small POST to /subscriptions (the server checks the page
+token, or session + exact origin + CSRF on the host), stored per merchant series in `subscription_labels`. Detection
+itself: tx_recurring (read time, nothing stored).
 """
 from dataclasses import dataclass
 from datetime import timedelta
@@ -14,18 +16,19 @@ from html import escape
 from urllib.parse import parse_qsl, urlencode
 
 from transactions import period_snapshot
-from tx_categories import default_emoji
 from tx_money import fmt
-from tx_recurring import (KINDS, NAME_MAX, NOTE_MAX, SUBSCRIPTIONS, Recurring, guessed_name, known_name, label_of,
-                          load_labels, load_series, save_label)
+from tx_recurring import (GROUP_EMOJI, GROUPS, KINDS, NAME_MAX, NOTE_MAX, SERVICE_EMOJI, SUBSCRIPTIONS, Recurring,
+                          guess_group, guessed_name, known_name, label_of, load_labels, load_series, save_label)
 
 PATH = "/subscriptions"
 HISTORY_DAYS = 400          # a yearly charge needs a year and a bit of history
 CANCELLED_DAYS = 183        # "likely cancelled" looks back about 6 months
 VIEWS = ("Household", "Young", "Nanami")
 ERRORS = {"name": f"Names are up to {NAME_MAX} characters.", "note": f"Descriptions are up to {NOTE_MAX} characters.",
-          "kind": "Pick whether this is a subscription.", "gone": "That charge is no longer recurring; reload the page."}
+          "kind": "Pick whether this is a subscription.", "group": "Pick one of the listed categories.",
+          "gone": "That charge is no longer recurring; reload the page."}
 PER = {"weekly": "week", "every 2 weeks": "2 weeks", "monthly": "month", "quarterly": "quarter", "yearly": "year"}
+COLUMNS = 7
 
 
 class Problem(ValueError):
@@ -44,15 +47,17 @@ class Item:
     kind: str                   # your choice: auto / sub / other
     is_sub: bool
     active: bool
+    service: str                # the well-known service's name, or ''
+    group: str                  # its category on this page: yours, else guessed
+    group_set: bool = False     # you picked it
 
     @property
     def anchor(self):
         return self.series.rows[-1][2]
 
-
-def _emoji(i):
-    category = i.row["category"]
-    return default_emoji(category) if category else ("📺" if i.is_sub else "🔁")
+    @property
+    def emoji(self):
+        return SERVICE_EMOJI.get(self.service) or GROUP_EMOJI[self.group]
 
 
 def _day(d, today):
@@ -71,13 +76,16 @@ def gather(db, view, today, *, household_matching=True):
             continue
         seen.add(id(s))
         label = label_of(s, labels)
-        _amount, name, note, kind = label or (None, "", "", "auto")
-        known = known_name(s.name) or known_name(s.key[3])
+        _amount, name, note, kind, group = label or (None, "", "", "auto", "")
+        service = known_name(s.name) or known_name(s.key[3])
         if kind == "auto":
-            is_sub = (r["category"] or "").casefold() == SUBSCRIPTIONS.casefold() or bool(known)
+            is_sub = (r["category"] or "").casefold() == SUBSCRIPTIONS.casefold() or bool(service)
         else:
             is_sub = kind == "sub"
-        items.append(Item(s, r, name or guessed_name(s), bool(name or known), note, kind, is_sub, s.active(today)))
+        chosen = group in GROUP_EMOJI
+        group = group if chosen else guess_group(service, r["category"])
+        items.append(Item(s, r, name or guessed_name(s), bool(name or service), note, kind, is_sub, s.active(today),
+                          service, group, chosen))
     items.sort(key=lambda i: (-i.series.monthly_cost, i.name.casefold()))
     return items
 
@@ -125,12 +133,20 @@ def _chips(chosen):
         f'<span>{text}</span></label>' for value, text in options) + '</div>'
 
 
-def _manage(i, view, token, opened):
+def _group_select(i):
+    guess = guess_group(i.service, i.row["category"])
+    options = (f'<option value=""{"" if i.group_set else " selected"}>🤖 Decide for me ({escape(guess)})</option>'
+               + "".join(f'<option value="{escape(g)}"{" selected" if i.group_set and g == i.group else ""}>{e} {escape(g)}'
+                         '</option>' for g, e in GROUPS))
+    return f'<select name="group" aria-label="Category">{options}</select>'
+
+
+def _drawer(i, view, cat, token):
     s = i.series
     hidden = "".join(f'<input type="hidden" name="{k}" value="{escape(str(v))}">'
-                     for k, v in (("token", token), ("view", view), ("action", "save"), ("row", i.anchor)))
+                     for k, v in (("token", token), ("view", view), ("cat", cat), ("action", "save"), ("row", i.anchor)))
     guess = guessed_name(s)
-    return (f'<details class="bkt-drawer"{" open" if opened else ""}><summary>Manage</summary><div class="bkt-drawer-in">'
+    return (f'<tr class="tx-drawer-row sub-drawer"><td colspan="{COLUMNS}"><div class="bkt-drawer-in">'
             f'<p class="bkt-note">Shows on your statement as “{escape(s.name)}”. '
             f'<a href="{escape(_charges_href(i, view))}">🧾 See its charges</a></p>'
             f'<form method="post" action="{PATH}" class="bkt-form">{hidden}'
@@ -138,56 +154,84 @@ def _manage(i, view, token, opened):
             f'value="{escape(i.name if i.name != guess else "")}" placeholder="{escape(guess)}" autocomplete="off"></label>'
             f'<label class="bkt-field"><span>What is it? (optional)</span><input type="text" name="note" maxlength="{NOTE_MAX}" '
             f'value="{escape(i.note)}" placeholder="e.g. Nanami’s 200 GB iCloud, family plan" autocomplete="off"></label>'
+            f'<label class="bkt-field"><span>Category</span>{_group_select(i)}</label>'
             f'<div class="bkt-field"><span>Subscription?</span>{_chips(i.kind)}</div>'
-            '<button class="bkt-go">💾 Save</button></form></div></details>')
+            '<button class="bkt-go">💾 Save</button></form></div></td></tr>')
 
 
-def _card(i, view, token, today, opened):
+def _row(i, view, cat, token, today, opened):
     s, r = i.series, i.row
     c = r["currency"]
-    per = PER[s.cadence]
-    side = (f'≈ {_money(s.monthly_cost, c)}/mo' if s.cadence in ("quarterly", "yearly")
-            else f'{_money(s.yearly_cost, c)}/yr')
-    meta = [f'📅 next ~{_day(s.next_date, today)}' if i.active else f'⏸️ last {_day(s.last_date, today)}',
-            f'💳 {escape(r["nickname"])}', ("🤝 " if r["eff_owner"] == "Joint" else "👤 ") + escape(r["eff_owner"]),
-            f'since {s.rows[0][0]:%b %Y} ({len(s.rows)} charges)']
-    warn = ""
+    if i.active:
+        when = f'next ~{_day(s.next_date, today)}'
+    else:
+        when = f'<span title="No charge since its due date">last {_day(s.last_date, today)}</span>'
+    change = ""
     if s.price_change:
-        word = "Up" if s.price_change > 0 else "Down"
-        warn = (f'<p class="{"bkt-warn" if s.price_change > 0 else "bkt-note"}">{"▲" if s.price_change > 0 else "▼"} '
-                f'{word} from {_money(s.previous_amount, c)} on {_day(s.last_date, today)}</p>')
-    note = f'<p class="sub-desc">{escape(i.note)}</p>' if i.note else ""
-    hint = ("" if i.named or i.note else
-            '<p class="bkt-note">✏️ Not sure what this is? Name it or describe it under Manage.</p>')
-    return (f'<article class="bkt-card sub-card{"" if i.is_sub else " sub-other"}" id="sub-{i.anchor}">'
-            f'<div class="bkt-head"><span class="bkt-emoji" aria-hidden="true">{escape(_emoji(i))}</span>'
-            f'<h3>{escape(i.name)}</h3><span class="bkt-pill">🔁 {escape(s.cadence.capitalize())}</span></div>'
-            f'<p class="bkt-amt"><strong>{_money(s.amount, c)}</strong> / {per}<span class="bkt-pct">{side}</span></p>'
-            f'{note}<p class="bkt-meta">{" · ".join(meta)}</p>{warn}{hint}'
-            f'{_manage(i, view, token, opened)}</article>')
+        up = s.price_change > 0
+        change = (f' <span class="{"amt-out" if up else "amt-in"}" title="Was {escape(fmt(s.previous_amount, c))} before '
+                  f'{_day(s.last_date, today)}">{"▲" if up else "▼"}</span>')
+    sub = escape(i.note) if i.note else escape(r["nickname"])
+    owner = ("🤝 " if r["eff_owner"] == "Joint" else "👤 ") + escape(r["eff_owner"])
+    unsure = ("" if i.named or i.note else
+              ' <span class="acct-sub" title="Open Edit to name it or say what it is">✏️ name it?</span>')
+    if opened:
+        edit = f'<a class="sec-chip tx-edit" title="Close the editor" href="{escape(_link(view, cat=cat))}#sub-{i.anchor}">Close</a>'
+    else:
+        edit = (f'<a class="sec-chip tx-edit" rel="nofollow" title="Name it, describe it, change its category" '
+                f'href="{escape(_link(view, cat=cat, open=i.anchor))}#sub-{i.anchor}">Edit</a>')
+    row = (f'<tr class="acct-row{"" if i.active else " tx-recur-off"}" id="sub-{i.anchor}">'
+           f'<th scope="row" class="acct-cell"><div class="acct-info"><span class="acct-name">'
+           f'<span class="tx-emoji" aria-hidden="true">{escape(i.emoji)}</span> {escape(i.name)}{unsure}</span>'
+           f'<span class="acct-sub tx-acct" title="{escape(r["nickname"])} · statement name: {escape(s.name)}">{sub}</span></div></th>'
+           f'<td class="cat-cell">{owner}</td>'
+           f'<td class="cat-cell">{escape(s.cadence)}</td>'
+           f'<td class="num" title="{escape(c)}">{_money(s.amount, c)}{change}</td>'
+           f'<td class="num" title="Cost a month">{_money(s.monthly_cost, c)}</td>'
+           f'<td class="date-cell">{when}</td>'
+           f'<td class="act-cell">{edit}</td></tr>')
+    return row + (_drawer(i, view, cat, token) if opened else "")
 
 
-def _grid(items, view, token, today, opened, empty=""):
-    if not items:
-        return empty
-    return '<div class="bkt-grid">' + "".join(_card(i, view, token, today, i.anchor == opened) for i in items) + '</div>'
-
-
-def _cancelled(items, view, token, today, opened):
+def _table(items, view, cat, token, today, opened, grouped=True):
+    """The Transactions-style table; with `grouped` a header row per category (in the page's category order)."""
     if not items:
         return ""
-    rows = []
-    for i in sorted(items, key=lambda i: i.series.last_date, reverse=True):
-        s, c = i.series, i.row["currency"]
-        rows.append(f'<li id="sub-{i.anchor}"><span>{escape(_emoji(i))} <strong>{escape(i.name)}</strong>'
-                    f' · {_money(s.amount, c)}/{PER[s.cadence]} · last charged {_day(s.last_date, today)}'
-                    f' · <small>saves ≈ {_money(s.yearly_cost, c)}/yr</small></span>'
-                    f'<a class="button secondary" href="{escape(_charges_href(i, view))}">🧾 Charges</a></li>')
+    head = ('<thead><tr><th>Subscription</th><th>Owner</th><th>How often</th><th class="num">Price</th>'
+            '<th class="num">Per month</th><th>When</th><th><span class="sr">Edit</span></th></tr></thead>')
+    body = []
+    for group, emoji in GROUPS if grouped else ((None, ""),):
+        part = [i for i in items if group is None or i.group == group]
+        if not part:
+            continue
+        if group:
+            body.append(f'<tr class="sub-group"><th colspan="{COLUMNS}" scope="colgroup">{emoji} {escape(group)}'
+                        f' <span class="acct-sub">{len(part)} · {_sums(part, "monthly_cost")}/mo</span></th></tr>')
+        body.extend(_row(i, view, cat, token, today, i.anchor == opened) for i in part)
+    return ('<div class="table-wrap tx-wrap"><table class="acct-table tx-table tx-compact sub-table">'
+            + head + "<tbody>" + "".join(body) + "</tbody></table></div>")
+
+
+def _chip_nav(items, view, cat):
+    """Category chips: All, then each category that has something, with how many."""
+    counts = {g: sum(1 for i in items if i.group == g) for g, _e in GROUPS}
+    links = [f'<a href="{escape(_link(view))}"{" aria-current=" + chr(34) + "page" + chr(34) if not cat else ""}>All</a>']
+    links += [f'<a href="{escape(_link(view, cat=g))}"{" aria-current=" + chr(34) + "page" + chr(34) if g == cat else ""}>'
+              f'{e} {escape(g)} <span class="acct-sub">{counts[g]}</span></a>' for g, e in GROUPS if counts[g] or g == cat]
+    return f'<nav class="owner-tabs tx-tabs sub-cats" aria-label="Category">{"".join(links)}</nav>'
+
+
+def _cancelled(items, view, cat, token, today, opened):
+    if not items:
+        return ""
+    items = sorted(items, key=lambda i: i.series.last_date, reverse=True)
+    saved = _sums(items, "yearly_cost")
     return (f'<details class="stack-fold"{" open" if any(i.anchor == opened for i in items) else ""}>'
             f'<summary>🛑 Likely cancelled ({len(items)})</summary>'
             '<p class="bkt-note">Charged regularly, then stopped in the last 6 months: no charge since its due date. '
-            'If one is still active (a card change, a paused plan), it comes back on its next charge.</p>'
-            f'<ul class="bkt-done">{"".join(rows)}</ul></details>')
+            f'If one is still active (a card change, a paused plan), it comes back on its next charge. '
+            f'Together they were ≈ {saved} a year.</p>'
+            + _table(items, view, cat, token, today, opened, grouped=False) + '</details>')
 
 
 def info():
@@ -196,9 +240,9 @@ def info():
             '(one price change allowed), at a regular gap. Weekly needs 4 charges, every 2 weeks, monthly and quarterly 3, '
             'yearly 2 at the exact same price. A new one shows up after that many charges.</li>'
             '<li>A well-known service (Netflix, Spotify, iCloud…) is named for you; anything else shows its statement '
-            'name: rename or describe it under Manage. Your name and note stay with it, also after a price change.</li>'
-            '<li>🔁 <strong>Subscriptions</strong> are the charges in the Subscriptions category or from a well-known '
-            'service; everything else regular (rent, a gym, insurance) is under Other recurring charges. Manage moves '
+            'name: rename or describe it with Edit. Your name and note stay with it, also after a price change.</li>'
+            '<li>🔁 <strong>Categories</strong> (Streaming, Cloud &amp; storage…) are guessed from the service and yours to change with Edit. <strong>Subscriptions</strong> are the charges in the Subscriptions category or from a well-known '
+            'service; everything else regular (rent, a gym, insurance) is under Other recurring charges. Edit moves '
             'one either way.</li>'
             '<li>💸 A month and 📅 A year add up the active subscriptions at their latest price; a yearly one counts '
             'a twelfth a month.</li>'
@@ -217,7 +261,7 @@ def _tabs(view, allowed_views):
 def _params(query):
     pairs = parse_qsl(query or "", keep_blank_values=True)
     data = dict(pairs)
-    if len(data) != len(pairs) or set(data) - {"view", "open", "error"}:
+    if len(data) != len(pairs) or set(data) - {"view", "open", "error", "cat"}:
         raise Problem(400, "Invalid subscriptions link.")
     return data
 
@@ -230,13 +274,17 @@ def render(db, query, *, token, allowed_views, today):
         raise Problem(400, "Unknown account view.")
     if view not in allowed_views:
         raise Problem(403, "Account view not authorized.")
+    cat = data.get("cat", "")
+    if cat and cat not in GROUP_EMOJI:
+        raise Problem(400, "Unknown category.")
     opened = int(data["open"]) if data.get("open", "").isdigit() and len(data["open"]) < 19 else None
     error = ERRORS.get(data.get("error", ""))
-    items = gather(db, view, today, household_matching="Household" in allowed_views)
-    subs = [i for i in items if i.is_sub and i.active]
-    others = [i for i in items if not i.is_sub and i.active]
+    everything = gather(db, view, today, household_matching="Household" in allowed_views)
+    shown = [i for i in everything if not cat or i.group == cat]
+    subs = [i for i in shown if i.is_sub and i.active]
+    others = [i for i in shown if not i.is_sub and i.active]
     cutoff = today - timedelta(days=CANCELLED_DAYS)
-    cancelled = [i for i in items if i.is_sub and not i.active and i.series.last_date >= cutoff]
+    cancelled = [i for i in shown if i.is_sub and not i.active and i.series.last_date >= cutoff]
     notice = f'<p class="notice" role="alert">{escape(error)}</p>' if error else ""
     empty = ('<p class="bkt-empty">🔁 No subscriptions found yet. They show up once a charge has repeated (3 monthly '
              'charges, 2 yearly). Something missing? Mark it under Other recurring charges.</p>')
@@ -245,12 +293,14 @@ def render(db, query, *, token, allowed_views, today):
         other_fold = (f'<details class="stack-fold"{" open" if any(i.anchor == opened for i in others) else ""}>'
                       f'<summary>🧾 Other recurring charges ({len(others)})</summary>'
                       '<p class="bkt-note">Regular charges that are not subscriptions: rent, a gym, insurance, a phone '
-                      'bill. Open Manage to move one to Subscriptions.</p>'
-                      + _grid(others, view, token, today, opened) + '</details>')
+                      'bill. Open Edit to move one to Subscriptions.</p>'
+                      + _table(others, view, cat, token, today, opened) + '</details>')
+    chips = _chip_nav([i for i in everything if (i.is_sub and i.active) or not i.is_sub or i.group == cat], view, cat)
     return (_tabs(view, allowed_views) + notice
-            + '<section class="bkt subs" aria-labelledby="subs-heading"><h2 id="subs-heading" class="sr">Subscriptions</h2>'
-            + _tiles(subs, others) + _grid(subs, view, token, today, opened, empty) + other_fold
-            + _cancelled(cancelled, view, token, today, opened) + info() + '</section>')
+            + '<section class="subs" aria-labelledby="subs-heading"><h2 id="subs-heading" class="sr">Subscriptions</h2>'
+            + _tiles(subs, others) + chips
+            + (_table(subs, view, cat, token, today, opened) or empty) + other_fold
+            + _cancelled(cancelled, view, cat, token, today, opened) + info() + '</section>')
 
 
 def post(db, data, *, allowed_views):
@@ -261,15 +311,21 @@ def post(db, data, *, allowed_views):
     if data.get("action") != "save" or not data.get("row", "").isdigit() or len(data["row"]) > 18:
         raise Problem(400, "Unknown subscriptions action.")
     row = int(data["row"])
+    cat = data.get("cat", "")
+    cat = cat if cat in GROUP_EMOJI else ""
     series = Recurring(load_series(db)).by_row.get(row)
     if series is None:
-        return _link(view, error="gone")
+        return _link(view, cat=cat, error="gone")
+    back = lambda **extra: _link(view, cat=cat, open=row, **extra) + f"#sub-{row}"
     kind = data.get("kind", "auto")
     if kind not in KINDS:
-        return _link(view, open=row, error="kind") + f"#sub-{row}"
+        return back(error="kind")
+    group = data.get("group", "")
+    if group and group not in GROUP_EMOJI:
+        return back(error="group")
     for field_name, limit in (("name", NAME_MAX), ("note", NOTE_MAX)):
         value = " ".join(data.get(field_name, "").split())
         if len(value) > limit or not value.isprintable():
-            return _link(view, open=row, error=field_name) + f"#sub-{row}"
-    save_label(db, series, name=data.get("name", ""), note=data.get("note", ""), kind=kind)
-    return _link(view, open=row) + f"#sub-{row}"
+            return back(error=field_name)
+    save_label(db, series, name=data.get("name", ""), note=data.get("note", ""), kind=kind, group=group)
+    return back()

@@ -34,8 +34,9 @@ class Base(Fixture):
             return ui.post(self.db, {"view": "Household", "action": "save", **data}, allowed_views=VIEWS)
 
     def card_html(self, html, name):
-        cards = re.findall(r'<article class="bkt-card sub-card[^"]*" id="sub-\d+">.*?</article>', html, re.S)
-        return next(c for c in cards if f"<h3>{name}</h3>" in c)
+        """The table row (and its open drawer row, if any) of one subscription."""
+        rows = re.findall(r'<tr class="acct-row[^"]*" id="sub-\d+">.*?</tr>(?:<tr class="tx-drawer-row.*?</tr>)?', html, re.S)
+        return next(r for r in rows if f"</span> {name}" in r)
 
     def row_of(self, description):
         return self.db.execute("SELECT max(row_id) FROM account_transactions WHERE description=?", (description,)).fetchone()[0]
@@ -53,10 +54,10 @@ class Page(Base, unittest.TestCase):
 
     def test_known_services_are_named_and_unknown_ones_ask_for_a_name(self):
         html = self.html()
-        self.assertIn("<h3>Netflix</h3>", html)
+        self.assertIn("</span> Netflix", html)
         unknown = self.card_html(html, "Zqx Digital Svcs")
-        self.assertIn("Not sure what this is?", unknown)
-        self.assertNotIn("Not sure what this is?", self.card_html(html, "Netflix"))
+        self.assertIn("name it?", unknown)
+        self.assertNotIn("name it?", self.card_html(html, "Netflix"))
 
     def test_tiles_count_active_subscriptions_only(self):
         tiles = self.html().split('<div class="stack-tiles">', 1)[1].split("</div></div>", 1)[0]
@@ -72,8 +73,38 @@ class Page(Base, unittest.TestCase):
         self.assertIn("Zqx Digital Svcs", other)
         cancelled = html.split("🛑 Likely cancelled (1)", 1)[1].split("</details>", 1)[0]
         self.assertIn("Spotify", cancelled)
-        self.assertIn("last charged Jun 20", cancelled)
+        self.assertIn("last Jun 20", cancelled)
         self.assertNotIn("Hulu", html)                                   # stopped more than 6 months ago
+
+    def test_the_list_is_grouped_by_category_with_emojis(self):
+        html = self.html()
+        self.assertIn('<table class="acct-table tx-table tx-compact sub-table">', html)
+        streaming = html.split('scope="colgroup">🎬 Streaming', 1)[1].split('<tr class="sub-group">', 1)[0]
+        self.assertIn("2 · $22.48/mo", streaming)
+        self.assertIn("Netflix", streaming)
+        self.assertIn("Disney+", streaming)
+        self.assertIn("🍿", self.card_html(html, "Netflix"))                # its own emoji
+        self.assertIn("🎬", self.card_html(html, "Disney+"))               # the category's emoji
+
+    def test_category_chips_filter_the_list(self):
+        self.assertIn('<a href="/subscriptions?cat=Streaming">🎬 Streaming', self.html())
+        only = self.html("cat=Streaming")
+        self.assertIn("Netflix", only)
+        self.assertNotIn("Maple Property", only)
+        self.assertIn('aria-current="page">🎬 Streaming', only)
+        with self.assertRaises(ui.Problem):
+            self.html("cat=Nonsense")
+
+    def test_you_can_move_one_to_another_category_and_back_to_the_guess(self):
+        row = self.row_of("NETFLIX.COM")
+        location = self.post(row=str(row), name="", note="", kind="auto", group="Gaming")
+        html = self.html(urlsplit(location).query)
+        self.assertIn("🎮 Gaming <span", html)
+        self.assertIn('<option value="Gaming" selected>', html)
+        self.post(row=str(row), name="", note="", kind="auto", group="")
+        self.assertNotIn("🎮 Gaming <span", self.html())
+        self.assertEqual(self.db.execute("SELECT count(*) FROM subscription_labels").fetchone(), (0,))
+        self.assertIn("error=group", self.post(row=str(row), name="", note="", kind="auto", group="Nope"))
 
     def test_a_person_view_shows_their_accounts_and_joint_ones(self):
         self.assertNotIn("Disney+", self.html("view=Young"))
@@ -86,7 +117,7 @@ class Page(Base, unittest.TestCase):
         self.assertEqual(location, f"/subscriptions?open={row}#sub-{row}")
         card = self.card_html(self.html(urlsplit(location).query), "Cloud backup")
         self.assertIn("Young&#x27;s laptop backup, 2 TB", card)
-        self.assertIn('<details class="bkt-drawer" open>', card)
+        self.assertIn('class="tx-drawer-row sub-drawer"', card)
         self.post(row=str(self.row_of("MAPLE PROPERTY MGMT")), name="", note="", kind="sub")
         self.assertIn("<strong>4</strong>", self.html())                 # the backup and rent moved to subscriptions
         self.post(row=str(self.row_of("NETFLIX.COM")), name="", note="", kind="other")
@@ -98,7 +129,8 @@ class Page(Base, unittest.TestCase):
         with self.db:
             html = ui.render(self.db, "", token=TOKEN, allowed_views=VIEWS, today=date(2026, 12, 20))
         card = self.card_html(html, "Netflix family")
-        self.assertIn("▲ Up from $15.49", card)
+        self.assertIn("▲", card)
+        self.assertIn("Was $15.49", card)
 
     def test_bad_input_is_refused_without_saving(self):
         row = self.row_of("NETFLIX.COM")
@@ -130,7 +162,7 @@ class Server(Base, unittest.TestCase):
             status, _h, body = fetch(srv, "/subscriptions")
             self.assertEqual(status, 200)
             self.assertIn('<a href="/subscriptions" aria-current="page">Subscriptions</a>', body)
-            self.assertIn("<h3>Netflix</h3>", body)
+            self.assertIn("</span> Netflix", body)
             from contextlib import closing
             from http.client import HTTPConnection
             with closing(HTTPConnection("127.0.0.1", srv.server_port, timeout=5)) as conn:
@@ -140,7 +172,7 @@ class Server(Base, unittest.TestCase):
             status, headers, _ = fetch(srv, "/subscriptions", dict(view="Household", action="save", row=str(row),
                                                                    name="Netflix (Nanami)", note="", kind="auto"))
             self.assertEqual(status, 303)
-            self.assertIn("<h3>Netflix (Nanami)</h3>", fetch(srv, headers["Location"].split("#")[0])[2])
+            self.assertIn("</span> Netflix (Nanami)", fetch(srv, headers["Location"].split("#")[0])[2])
 
 
 if __name__ == "__main__":
