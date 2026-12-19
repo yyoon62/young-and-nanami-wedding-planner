@@ -310,3 +310,25 @@ Do not run `journalctl --rotate` or `--vacuum`: the journal is shared. A system 
 **Findings that shaped the units/runbook:** the dashboard unit must not carry `--bridge` (without `bridge.access` it exits 1 immediately); the backup unit silently skips without the mount (verified: `start` returns 0, `ConditionResult=no`, no archive) and works with a drop-in `[Unit]` / `ConditionPathIsMountPoint=` that clears the condition (rehearsal only; never ship it); `systemd-analyze --user verify` is clean (the inert `After=network-online.target` is accepted); two `test_hosted` Startup tests assumed umask 022 and a Git checkout and were fixed; and transaction rows seeded in the database survive backup and restore (the sentinel row was present in the restored copy), so the rule was to never copy the database file. **Since L24** such a database is refused at hosted start and by backup, and data moves with the scrubbed export (section 2a).
 
 **Not verified by the rehearsal (needs Young or real hardware):** reboot and linger-at-boot, the mount-gated backup timer with a real drive, Tailscale Serve and tailnet ACLs, real Google sign-in and the exact `.ts.net` origin, `__Host-`/`Secure` cookie behaviour over HTTPS, a passphrase-protected recovery key (the throwaway key had no passphrase), and a real Bridge refresh.
+
+## 8. Automatic deploys of merged `main`
+
+`deploy/autodeploy.sh`, run by `accounts-autodeploy.timer` (every 3 minutes, as the service user), replaces the hand-run `git archive` update in section 1. It fetches **only `main`** of the public repo over HTTPS (no GitHub credential on the Pi, and PR branches never reach it), and does nothing unless `_local/accounts` changed since `~/planner/DEPLOYED_COMMIT`. Then it:
+
+1. unpacks that commit into `~/planner.staging` and runs `python -m unittest discover` there with a scratch `HOME` (real data is out of reach);
+2. stops the dashboard, moves `~/planner` to `~/planner.prev-<old commit>`, moves the staged copy in, writes `DEPLOYED_COMMIT`, starts the dashboard;
+3. checks the dashboard answers on `127.0.0.1:8765` (any non-5xx reply counts; hosted mode answers 4xx without a sign-in). If not, it swaps the old copy back (the bad one stays at `~/planner.failed-<commit>`) and the unit **fails**.
+
+A commit whose tests or health check fail is not retried until `main` moves. Look at it with `systemctl --user status accounts-autodeploy`, `journalctl --user -u accounts-autodeploy`, and `~/.cache/planner-autodeploy/last-tests.log`. Old `planner.prev-*` directories are not pruned automatically.
+
+Enable it (once, after a release that contains these files is unpacked in `~/planner`):
+
+```sh
+cp ~/planner/_local/accounts/deploy/accounts-autodeploy.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now accounts-autodeploy.timer
+```
+
+Stop it with `systemctl --user disable --now accounts-autodeploy.timer`. Pull-request code is tested by GitHub Actions (`.github/workflows/accounts-tests.yml`) on GitHub's own runners; do **not** add a self-hosted runner for this public repo that runs on `pull_request`.
+
+Rehearsed on the Pi with a synthetic repo and a fake service (good deploy, failing tests blocked, server that will not start rolled back, site-only commit ignored); not yet run against the real service.

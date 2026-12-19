@@ -1,0 +1,9 @@
+[Unit]
+Description=Check for a newly merged main every few minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=3min
+
+[Install]
+WantedBy=timers.target

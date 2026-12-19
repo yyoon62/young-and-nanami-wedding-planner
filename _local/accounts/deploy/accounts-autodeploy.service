@@ -1,0 +1,11 @@
+[Unit]
+Description=Deploy merged main to the accounts dashboard (stage, test, swap, health-check, roll back)
+# A failed run (tests or health check) stays failed so `systemctl --user --failed` shows it; the same
+# commit is not retried until main moves.
+
+[Service]
+Type=oneshot
+ExecStart=%h/planner/_local/accounts/deploy/autodeploy.sh
+UMask=0077
+NoNewPrivileges=yes
+TimeoutStartSec=20min
