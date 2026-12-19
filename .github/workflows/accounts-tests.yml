@@ -1,0 +1,27 @@
+name: accounts tests
+
+# Runs on GitHub-hosted runners with no secrets. The Pi never runs PR code: it deploys only what is
+# merged to main (see _local/accounts/deploy/autodeploy.sh).
+on:
+  pull_request:
+    paths: ["_local/accounts/**", ".github/workflows/accounts-tests.yml"]
+  push:
+    branches: [main]
+    paths: ["_local/accounts/**", ".github/workflows/accounts-tests.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  unittest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install --only-binary=:all: -r _local/accounts/requirements-hosted.txt
+      - name: Unit tests (browser tests skip without Playwright)
+        working-directory: _local/accounts
+        run: python -m unittest discover
