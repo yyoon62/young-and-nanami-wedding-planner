@@ -15,9 +15,11 @@ _RULES = (
     ("Transport", ("uber", "lyft", "mta", "e-zpass", "ezpass", "citi bike", "citibike", "amtrak")),
     ("Groceries", ("trader joe's", "trader joes", "whole foods", "wholefds", "costco", "stop & shop", "key food",
                    "fairway", "instacart", "aldi")),
-    ("Shopping", ("amazon", "amzn", "target", "walmart", "best buy", "home depot", "ikea", "uniqlo")),
-    ("Subscriptions", ("netflix", "spotify", "hulu", "disney plus", "disneyplus", "hbo max", "youtube premium",
+    # Specific Amazon services come before the generic "amazon" (Shopping) below.
+    ("Subscriptions", ("amazon prime", "amazon download", "amazon downloads", "prime video", "kindle unlimited",
+                       "netflix", "spotify", "hulu", "disney plus", "disneyplus", "hbo max", "youtube premium",
                        "icloud", "dropbox", "audible")),
+    ("Shopping", ("amazon", "amzn", "target", "walmart", "best buy", "home depot", "ikea", "uniqlo")),
     ("Utilities", ("con edison", "coned", "verizon", "t-mobile", "at&t", "xfinity", "spectrum")),
     ("Travel", ("airbnb", "delta air", "united airlines", "jetblue", "american airlines", "southwest airlines",
                 "marriott", "hilton", "hyatt", "expedia")),
