@@ -5,9 +5,9 @@
     "location": "Lincoln, MA",
     "area": "Boston",
     "type": "Historic estate, gardens, carriage house",
-    "siteFee": "$1.4k weekday, $2.1k Sun, $2.8-3.8k Sat",
+    "siteFee": "$1.4k Mon-Fri, $2.1k Sun, $3.8k Sat (tax-free; incl. 150 chairs + tables)",
     "estimate": "$45-80k",
-    "note": "Very low site fee; you add caterer, rentals, tent. Close to Acton.",
+    "note": "Very low site fee; exclusive caterer list, tent extra (needed over 80 seated). Close to Acton.",
     "links": [
       {
         "label": "Official",
@@ -35,9 +35,9 @@
     "location": "Harvard, MA",
     "area": "Boston",
     "type": "Hilltop museum grounds (Trustees)",
-    "siteFee": "$2.5-6k site; food minimum $5-12.5k",
+    "siteFee": "$4.5-6k by day; in-house catering (meal price on request)",
     "estimate": "$45-70k",
-    "note": "Hilltop views; sources conflict on pricing, get a quote.",
+    "note": "Hilltop views; May-Oct season. Food minimum not published, get a quote.",
     "links": [
       {
         "label": "Official",
@@ -65,7 +65,7 @@
     "location": "Waltham, MA",
     "area": "Boston",
     "type": "Historic estate and greenhouses",
-    "siteFee": "$1.6k off-peak, $3.2k peak (to $6.2k)",
+    "siteFee": "May-Oct: $3.2k Fri, $4.2k Sun, $6.2k Sat; Nov-Apr: $1.6-2.8k",
     "estimate": "$45-80k",
     "note": "Low site fee; bring caterer and rentals.",
     "links": [
@@ -91,9 +91,9 @@
     "location": "Waltham, MA",
     "area": "Boston",
     "type": "Historic mansion, tent or carriage house",
-    "siteFee": "$1.5-6k + $250 admin fee",
+    "siteFee": "$1.85-7.8k + $250 admin fee (tent $3.4-7.8k; Carriage House $1.85-6.4k)",
     "estimate": "$45-80k",
-    "note": "Tent likely needed for 80 guests; check FY27 sheet.",
+    "note": "Carriage House holds up to 125 indoors, so a tent is optional for 80.",
     "links": [
       {
         "label": "Pricing sheet",
@@ -121,9 +121,9 @@
     "location": "Topsfield, MA",
     "area": "Boston",
     "type": "Estate, all-inclusive style",
-    "siteFee": "$7.5-12k site + $2.5k ceremony; food $140-150 pp",
-    "estimate": "$55-75k",
-    "note": "Tables, chairs, linens and service included; about 45 min from Acton.",
+    "siteFee": "2028 rates: May-Oct $10k Sun, $12k Fri, $14k Sat + $2.5k ceremony; food $154 pp, bar $54-66 pp; 22% admin on F&B",
+    "estimate": "$60-85k",
+    "note": "Tables, chairs, linens and service included. May-Oct tent season is listed for 120-240 guests; Apr/Nov/Dec mansion season fits 70-125 ($7-9k). Ask if 80 works in fall. ~45 min from Acton.",
     "links": [
       {
         "label": "Official",
@@ -150,9 +150,9 @@
     "location": "Bolton, MA",
     "area": "Boston",
     "type": "Winery pavilion",
-    "siteFee": "~$3,250 pavilion + food (old figure)",
+    "siteFee": "$3,250 pavilion (Mon-Thu) + $50 pp food + 20% gratuity",
     "estimate": "$35-55k",
-    "note": "Low confidence on price; only 1 photo found.",
+    "note": "Low confidence: pavilion page is for company events; weddings not confirmed. Only 1 photo found.",
     "links": [
       {
         "label": "Official",
@@ -169,7 +169,7 @@
     "location": "Long Island City, NYC",
     "area": "NYC",
     "type": "Industrial courtyard + main space",
-    "siteFee": "$11-20k site; caterer $200-400+ pp (approved list)",
+    "siteFee": "$10.5-20k site; tent $3.8-7.5k; caterer ~$200-400+ pp (2025 article)",
     "estimate": "$85-90k (up to $125k)",
     "note": "Benchmark venue; our budget sheet is built on it.",
     "links": [
@@ -199,9 +199,9 @@
     "location": "Greenport, North Fork, NY",
     "area": "NYC",
     "type": "Stone mansion estate + lawn",
-    "siteFee": "$9.6k + $800 tent; caterer extra",
+    "siteFee": "$7.5k for 82 or fewer guests (no tent needed); $16.8k up to 175 with tent; caterer extra",
     "estimate": "$60-100k (North Fork)",
-    "note": "Reception tent only required at 83+ guests; ask about 80.",
+    "note": "At 80 guests you get the $7.5k tier, no tent. Tax-exempt, no admin fee.",
     "links": [
       {
         "label": "More photos",
@@ -282,7 +282,7 @@
     "type": "Glass garden venue, in-house cafe catering",
     "siteFee": "$3.5-11k + $135-170/guest food, 21% service",
     "estimate": "$48-78k",
-    "note": "About 20 min from Acton. Everything indoors under glass, so no rain plan needed. Saturdays need 90+ guests.",
+    "note": "About 20 min from Acton. Everything happens indoors (glass-walled), so no rain plan needed. Saturdays need 90+ guests.",
     "links": [
       {
         "label": "Details & photos",
@@ -304,9 +304,9 @@
     "location": "Harvard, MA",
     "area": "Boston",
     "type": "Farm with sailcloth tent, in-house farm-to-table",
-    "siteFee": "Package $10k Fri/Sun, $16k Sat; food $94-125 + bar $30-55/guest",
+    "siteFee": "Package $10k Fri/Sun, $16k Sat; food $94-125 + bar $30-55/guest; 8% gratuity + 12% admin on F&B",
     "estimate": "$51-80k",
-    "note": "About 15 min from Acton. A full-weekend package with lodging is $29k.",
+    "note": "About 15 min from Acton. Full weekend with lodging $28-29k (page lists both).",
     "links": [
       {
         "label": "Details & photos",
@@ -328,9 +328,9 @@
     "location": "Maynard, MA",
     "area": "Boston",
     "type": "Converted church event space with speakeasy lounge",
-    "siteFee": "$6k ceremony + reception; $30/guest bar minimum",
+    "siteFee": "$6k ceremony + reception, plus $30/guest bar minimum",
     "estimate": "$46-77k",
-    "note": "Next town over from Acton. Bring your own caterer; bar, tables, chairs, linens and basic sound included.",
+    "note": "Next town over from Acton. Bring your own caterer; bartenders (4h), tables, chairs, linens and basic sound included.",
     "links": [
       {
         "label": "Details & photos",
@@ -353,7 +353,7 @@
     "type": "Historic mansion with tented lawn",
     "siteFee": "$5.2k tented event (tax-free)",
     "estimate": "$55-90k",
-    "note": "Historic New England property. Exclusive caterers and tent vendor add to the cost.",
+    "note": "Historic New England property. Exclusive caterers and tent vendors add to the cost.",
     "links": [
       {
         "label": "Details & photos",
@@ -377,7 +377,7 @@
     "type": "Historic estate and gardens",
     "siteFee": "$6k Mon-Thu, $8.2k Fri/Sun, $9.8k Sat; meals $88-125/guest",
     "estimate": "$45-71k",
-    "note": "North Shore. Caterer includes tableware, linens, decor and staff.",
+    "note": "North Shore. Exclusive caterer (Vinwood) includes tableware, linens, decor and staff. Bar from $40/guest. Historical Society membership required.",
     "links": [
       {
         "label": "Details & photos",
@@ -399,9 +399,9 @@
     "location": "Beverly, MA",
     "area": "Boston",
     "type": "Olmsted-designed estate, in-house farm-to-table",
-    "siteFee": "$0-7k by day + F&B minimum; meals $100-124/guest",
+    "siteFee": "$0 Mon-Thu, $1.75-3.5k Fri, $7k Sat, $1-2k Sun + F&B minimum ($5k Mon-Thu to $23k Sat); meals $100-124, bar $36-44/guest; 20% service",
     "estimate": "$41-68k",
-    "note": "No venue fee Monday-Thursday. 75-guest minimum.",
+    "note": "75-guest minimum. Ceremony fee $750.",
     "links": [
       {
         "label": "Details & photos",
@@ -425,7 +425,7 @@
     "type": "Garden estate with event tent",
     "siteFee": "$7.5-8.5k incl. tent, tables, chairs",
     "estimate": "$50-78k",
-    "note": "Exclusive caterer. Event window 4:30-10 PM.",
+    "note": "Exclusive partner for catering and alcohol. Event window 4:30-10 PM. May-Sept, Fri-Sun only.",
     "links": [
       {
         "label": "Details & photos",
@@ -473,7 +473,7 @@
     "type": "Rowing boathouse on the Charles River",
     "siteFee": "$5.5-8k",
     "estimate": "$54-85k",
-    "note": "Low confidence: catering policy not found. Ask the venue.",
+    "note": "Caterer from preferred list or bring your own; alcohol BYO.",
     "links": [
       {
         "label": "Details & photos",
@@ -497,7 +497,7 @@
     "type": "Industrial loft, bring your own caterer",
     "siteFee": "$6k Mon-Thu, $7k Sun, $8k Fri, $9.5k Sat",
     "estimate": "$64-96k",
-    "note": "14-hour rental, 11 AM-1 AM. You bring caterer and alcohol; event insurance extra.",
+    "note": "14-hour rental, 11 AM-1 AM. You bring caterer and alcohol (no cash bar); insurance ~$175-250 and $1k deposit extra.",
     "links": [
       {
         "label": "Details & photos",
@@ -567,9 +567,9 @@
     "location": "Green-Wood Cemetery, Brooklyn",
     "area": "NYC",
     "type": "Glass event space in historic gardens",
-    "siteFee": "$5.7k Fri/Sun, $6.7k Sat; chapel ceremony +$2.75k",
+    "siteFee": "$5.7-6.1k Fri/Sun, $6.5-7.2k Sat; chapel ceremony +$2.75-3k",
     "estimate": "$59-90k",
-    "note": "Exclusive caterer (Purslane). Up to 9 hours.",
+    "note": "Exclusive caterer (Purslane). Up to 9 hours. Promo: 50% off rental if booked by June 30, 2027; later years cost more.",
     "links": [
       {
         "label": "Details & photos",
@@ -593,7 +593,7 @@
     "type": "Winery",
     "siteFee": "$10-20k",
     "estimate": "$68-107k",
-    "note": "Low confidence: catering policy not found. Ask the venue.",
+    "note": "Caterer from preferred list; weddings May-early Oct.",
     "links": [
       {
         "label": "Details & photos",
@@ -616,7 +616,7 @@
     "type": "Botanical garden, all-inclusive packages",
     "siteFee": "Packages from $300/guest + $2.25-4.5k space; 23% admin fee",
     "estimate": "$69-87k",
-    "note": "Guest minimums of 70-150 depending on season and space; garden membership required.",
+    "note": "Guest minimums of 70-150 by season and space; garden membership required. Ceremony fee $4-5k and mandatory valet extra.",
     "links": [
       {
         "label": "Details & photos",
@@ -664,7 +664,7 @@
     "type": "Waterfront mansion and garden tent",
     "siteFee": "$6.5-20k + $170-250/guest food and alcohol",
     "estimate": "$55-96k",
-    "note": "About 45 min from NYC. 10-20% admin fee.",
+    "note": "About 45 min from NYC. 10-20% admin fee. Music and dancing in the tent need 150 guests: ask what applies at 80.",
     "links": [
       {
         "label": "Details & photos",
@@ -686,9 +686,9 @@
     "location": "Monroe, NY (Hudson Valley)",
     "area": "NYC",
     "type": "Farm with farm-to-table catering",
-    "siteFee": "$9.5k Fri/Sun, $12.5k Sat; food $155-190 + bar $55-90/guest",
+    "siteFee": "$9.5k Fri/Sun, $12.5k Sat; food $155-190 + bar $55-90/guest; 23% admin + tax",
     "estimate": "$64-99k",
-    "note": "About 1h15 from NYC. Saturdays need 100 guests.",
+    "note": "About 1h15 from NYC. Under 100 guests: Friday or Sunday only.",
     "links": [
       {
         "label": "Details & photos",
@@ -712,7 +712,7 @@
     "type": "Greek Revival mansion, one event per day",
     "siteFee": "$2.8-5.5k by season/space/guests; ceremony $250 + $4/chair; 10% admin fee",
     "estimate": "$45-80k",
-    "note": "Low site fee, private (one event a day); caterer from approved list, and a tent is needed over 50 guests. Near Worcester, ~45 min from Acton. Estimate is rough, not a quote.",
+    "note": "Low site fee, one wedding a day; caterer from approved list (others for a fee); tent for over 50 guests; music ends 11 PM. Near Worcester, ~45 min from Acton.",
     "links": [
       {
         "label": "Here Comes The Guide",
@@ -736,7 +736,7 @@
     "type": "Oceanfront polo field, beach, tent",
     "siteFee": "$4.5-6k reception (up to 200, tent incl.)",
     "estimate": "$45-70k",
-    "note": "Example. Bring your own caterer; tent, tables, chairs, beach access included. No Sundays Apr-Sep (polo season).",
+    "note": "Example. Bring your own caterer; tent, tables, chairs, beach access included. No Sundays April to early September (polo season).",
     "links": [
       {
         "label": "More photos",
@@ -758,7 +758,7 @@
     "location": "Kailua, Oahu",
     "area": "Hawaii",
     "type": "Garden estate, mountain views, all-inclusive",
-    "siteFee": "Packages from $19k (food, bar, DJ, coordination)",
+    "siteFee": "Packages from $19k (food, bar, DJ, coordination) + 22% service",
     "estimate": "$40-65k",
     "note": "Example. All-inclusive packages keep planning simple; guest count per package not listed.",
     "links": [
@@ -806,9 +806,9 @@
     "location": "Kapalua, Maui",
     "area": "Hawaii",
     "type": "Oceanfront restaurant, point lawn, tent",
-    "siteFee": "$2.5k site + $7.5k F&B min; ~$150 pp",
-    "estimate": "$65-90k",
-    "note": "Example. Sunset point over Kapalua Bay; restaurant food is a highlight. Full buyout needed for 80.",
+    "siteFee": "Evening buyout: $15-20k site + $25k dinner F&B minimum (lunch: $2.5k + $7.5k)",
+    "estimate": "$70-95k",
+    "note": "Example. Sunset point over Kapalua Bay; restaurant food is a highlight. An evening party for 80 needs the dinner buyout.",
     "links": [
       {
         "label": "More photos",
@@ -832,7 +832,7 @@
     "type": "Plantation house, oceanfront lawn",
     "siteFee": "$5-14k rental",
     "estimate": "$50-75k",
-    "note": "Example. Approved caterers only, BYO alcohol, music ends 9:30 PM.",
+    "note": "Example. Approved caterers only, BYO alcohol, Maui planner from their list required; outdoor music has restrictions.",
     "links": [
       {
         "label": "More photos",
@@ -856,7 +856,7 @@
     "type": "Beach resort, golf-course cliff lawn",
     "siteFee": "$15-20k F&B minimum (Mon-Thu / Fri-Sun)",
     "estimate": "$55-80k",
-    "note": "Example. Classic resort; ceremony on the ocean-cliff golf hole. Big Island flights are fewer.",
+    "note": "Example. Classic resort; ceremony on the ocean-cliff golf hole. Pricing may be from 2024. Big Island flights are fewer.",
     "links": [
       {
         "label": "More photos",
@@ -878,7 +878,7 @@
     "location": "Lihue, Kauai",
     "area": "Hawaii",
     "type": "Plantation estate, gardens, train",
-    "siteFee": "No rental fee; food minimum (quote)",
+    "siteFee": "Rental fee and food minimum on request",
     "estimate": "$45-65k",
     "note": "Example. In-house catering only. Low confidence on price.",
     "links": [
@@ -932,7 +932,7 @@
     "type": "Sky restaurant, city views",
     "siteFee": "¥7k pp + ¥5k drinks (~$7-10k for 80)",
     "estimate": "$22-35k",
-    "note": "Example. Seats only 60; 80 works as a standing party (holds 130). No candles.",
+    "note": "Example. Seats only 50; 80 works as a standing party (holds ~200). No candles.",
     "links": [
       {
         "label": "Venue info",
@@ -973,9 +973,9 @@
     "location": "Kannai, Yokohama",
     "area": "Japan",
     "type": "Guesthouse, rooftop chapel, bamboo garden",
-    "siteFee": "¥1.14M (20) + ¥16.5k/guest (~$14k for 80)",
+    "siteFee": "40 guests ¥1.8-2.2M (2027 plans) + ¥16.5k/guest (~¥2.5-2.9M / $17-19k for 80)",
     "estimate": "$30-45k",
-    "note": "Example. Package format, more scripted. New bamboo-garden hall opened Aug 2026.",
+    "note": "Example. Package format, more scripted. New bamboo-garden hall opened Nov 2026.",
     "links": [
       {
         "label": "Zexy",
@@ -1001,7 +1001,7 @@
     "location": "Karuizawa, Nagano",
     "area": "Japan",
     "type": "Forest resort, glass chapels, garden",
-    "siteFee": "~¥3.0M package for 80 (~$19.5k)",
+    "siteFee": "¥2.29M for 60 (Sep-Nov 2027 plan) + ¥20k/guest (~¥2.7M / $17.5k for 80)",
     "estimate": "$35-50k",
     "note": "Example. Prince hotel resort, ~1h by shinkansen from Tokyo. Guests can stay on site.",
     "links": [
@@ -1029,7 +1029,7 @@
     "type": "Luxury hotel, sky chapel, private dining",
     "siteFee": "¥770k (25) + ¥70k/guest (~$30k+ for 80)",
     "estimate": "$45-65k",
-    "note": "Example. Next to Tokyo Station; easy for overseas family. Package-locked.",
+    "note": "Example. Next to Tokyo Station; easy for overseas family. Package-locked. Price not on the listing now; low confidence.",
     "links": [
       {
         "label": "Official",
@@ -1052,7 +1052,7 @@
     "location": "Higashiyama, Kyoto",
     "area": "Japan",
     "type": "Luxury hotel, 800-year-old pond garden, chapel",
-    "siteFee": "¥75.9k pp minimum (~$43k+ for 80)",
+    "siteFee": "¥5.0M sample for 70 incl. tax + service (~¥5.7M / $37k for 80)",
     "estimate": "$55-75k",
     "note": "Example. Most expensive; garden photos are the draw. Shuttle from Kyoto Station.",
     "links": [
@@ -1102,7 +1102,7 @@
     "location": "Mejiro, Tokyo",
     "area": "Japan",
     "type": "Outdoor: huge hotel garden, mist show, glass chapel",
-    "siteFee": "~¥4.8M for 80 (¥4.15M for 60 + ¥33k/guest; ~$31k)",
+    "siteFee": "2027 plan: ¥3.17M for 60 (list ¥4.15M) + ¥33k/guest (~¥3.6-4.8M / $23-31k for 80)",
     "estimate": "$38-55k",
     "note": "Example (outdoor). Forest-like garden in central Tokyo; hotel rooms on site for family.",
     "links": [
@@ -1126,7 +1126,7 @@
     "location": "Higashiyama, Kyoto",
     "area": "Japan",
     "type": "Outdoor: 2,000-tsubo garden estate, pagoda views",
-    "siteFee": "~¥3.9M for 80 (¥3.31M for 50 + ¥20k/guest; ~$25k)",
+    "siteFee": "2027 plans: ¥2.35-2.65M for 50 (list ¥3.3M) + ¥20k/guest (~¥3-3.9M / $19-25k for 80)",
     "estimate": "$32-45k",
     "note": "Example (outdoor). Private painter's estate, garden ceremony, views of Yasaka pagoda. No outside attire/gifts.",
     "links": [
@@ -1194,7 +1194,7 @@
     "location": "Hayama, Kanagawa",
     "area": "Japan",
     "type": "Outdoor: seaside terrace, Mt. Fuji and ocean views",
-    "siteFee": "~¥3.4M for 80 (¥2.9M for 60 + ¥24k/guest; ~$22k)",
+    "siteFee": "2027 plan: ¥1.95M for 60 (list ¥2.9M) + ¥24k/guest; 80-guest sample ¥2.7M (~$17.5k)",
     "estimate": "$28-40k",
     "note": "Example (outdoor). Whole small hotel buyout; sunset over Sagami Bay. Seats up to 101.",
     "links": [
@@ -1211,5 +1211,77 @@
       "photos/scapes/05.jpg",
       "photos/scapes/06.jpg"
     ]
+  },
+  {
+    "slug": "oldbethpage",
+    "name": "Barn at Old Bethpage Village",
+    "location": "Old Bethpage, NY (Long Island)",
+    "area": "NYC",
+    "type": "Restored barn in a historic village",
+    "siteFee": "$5k site fee peak and off-peak, incl. tables, chairs, linens, china (listing also shows $12k)",
+    "estimate": "$50-80k",
+    "note": "Closest Long Island match to a Boston estate on cost. Run by Nassau County: call 516-572-8409. Photos coming soon.",
+    "links": [
+      {
+        "label": "Official",
+        "url": "https://www.oldbethpagevillagerestoration.org/weddings-permits-rentals"
+      },
+      {
+        "label": "WeddingWire",
+        "url": "https://weddingwire.com/biz/the-barn-at-old-bethpage-village-restoration-old-bethpage/9458d45599e6c96a.html"
+      }
+    ],
+    "photos": []
+  },
+  {
+    "slug": "sparklingpointe",
+    "name": "Sparkling Pointe",
+    "location": "Southold, North Fork, NY",
+    "area": "NYC",
+    "type": "Sparkling-wine winery",
+    "siteFee": "$3k off-peak, $8k peak (Jul-Oct) + $1k ceremony",
+    "estimate": "$55-90k",
+    "note": "Fall 2028 is peak, so plan on $8k. 50-225 guests. Indoor seating for 80 unconfirmed. Photos coming soon.",
+    "links": [
+      {
+        "label": "WeddingWire",
+        "url": "https://www.weddingwire.com/biz/sparkling-pointe-southold/a1d1c2db0fba4bad.html"
+      }
+    ],
+    "photos": []
+  },
+  {
+    "slug": "sannino",
+    "name": "Sannino Vineyard",
+    "location": "Cutchogue, North Fork, NY",
+    "area": "NYC",
+    "type": "Vineyard, tasting house and gardens",
+    "siteFee": "$5k off-peak, $9k peak (Jun-Oct) + $0.5-0.7k ceremony; bar from $15/guest",
+    "estimate": "$55-90k",
+    "note": "Up to 125 guests; approved vendor list. Photos coming soon.",
+    "links": [
+      {
+        "label": "WeddingWire",
+        "url": "https://www.weddingwire.com/biz/sannino-vineyard/88d5776e28bfa595.html"
+      }
+    ],
+    "photos": []
+  },
+  {
+    "slug": "plantingfields",
+    "name": "Planting Fields (Coe Hall)",
+    "location": "Oyster Bay, NY (Long Island)",
+    "area": "NYC",
+    "type": "Gold Coast mansion and arboretum",
+    "siteFee": "Reception from $15k; ceremony from $2.5k",
+    "estimate": "$70-100k",
+    "note": "Great Hall seats exactly 80; dancing not mentioned; ceremonies start 5:30 PM. Photos coming soon.",
+    "links": [
+      {
+        "label": "Official",
+        "url": "https://plantingfields.org/weddings"
+      }
+    ],
+    "photos": []
   }
 ]
