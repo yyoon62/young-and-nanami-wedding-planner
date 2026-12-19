@@ -71,7 +71,7 @@ class Page(Base, unittest.TestCase):
         other = html.split("🧾 Other recurring charges (2)", 1)[1].split("🛑", 1)[0]
         self.assertIn("Maple Property Mgmt", other)
         self.assertIn("Zqx Digital Svcs", other)
-        cancelled = html.split("🛑 Likely cancelled (1)", 1)[1].split("</details>", 1)[0]
+        cancelled = html.split("🛑 Cancelled and likely cancelled (1)", 1)[1].split("</details>", 1)[0]
         self.assertIn("Spotify", cancelled)
         self.assertIn("last Jun 20", cancelled)
         self.assertNotIn("Hulu", html)                                   # stopped more than 6 months ago
@@ -129,6 +129,35 @@ class Page(Base, unittest.TestCase):
         self.assertIn("⚠️ possible double charge", history)
         self.assertIn("other charge", history)                         # the extra one is not on the schedule
         self.assertNotIn("double charge?", self.card_html(html, "Disney+"))
+
+    def test_marking_one_cancelled_takes_it_out_of_the_totals_at_once(self):
+        row = self.row_of("NETFLIX.COM")
+        self.post(row=str(row), name="", note="", kind="auto", cancelled_on="2026-11-20")
+        html = self.html()
+        self.assertIn("<strong>1</strong>", html.split('<div class="stack-tiles">', 1)[1].split("</div></div>", 1)[0])
+        self.assertIn("$6.99", html.split('<div class="stack-tiles">', 1)[1].split("</div></div>", 1)[0])
+        fold = html.split("🛑 Cancelled and likely cancelled (2)", 1)[1]
+        self.assertIn("🛑 cancelled Nov 20", fold)
+        self.assertNotIn("⚠️ still charged", html)                      # its last charge, Nov 14, was before that
+        self.assertIn('<input type="date" name="cancelled_on" value="2026-11-20"', self.html(f"open={row}"))
+        self.post(row=str(row), name="", note="", kind="auto", cancelled_on="")      # changed your mind
+        tiles = self.html().split('<div class="stack-tiles">', 1)[1].split("</div></div>", 1)[0]
+        self.assertIn("<strong>2</strong>", tiles)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM subscription_labels").fetchone(), (0,))
+
+    def test_a_charge_after_the_cancel_date_is_flagged(self):
+        row = self.row_of("NETFLIX.COM")
+        self.post(row=str(row), name="", note="", kind="auto", cancelled_on="2026-10-01")
+        html = self.html()
+        self.assertIn("⚠️ still charged", html)
+        self.assertIn("Charged again on Nov 14", html)
+        self.assertIn("error=cancelled", self.post(row=str(row), name="", note="", kind="auto", cancelled_on="soon"))
+
+    def test_a_vpn_is_named_and_filed_under_security(self):
+        self.put(("2025-11-05", "2026-11-05"), "-99.99", "NORDVPN.COM")
+        html = self.html()
+        self.assertIn('scope="colgroup">🔒 Security &amp; VPN', html)
+        self.assertIn(">NordVPN</a>", html)
 
     def test_a_person_view_shows_their_accounts_and_joint_ones(self):
         self.assertNotIn("Disney+", self.html("view=Young"))

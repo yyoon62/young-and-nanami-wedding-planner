@@ -259,6 +259,7 @@ KNOWN = (
     (r"washington ?post|washpost", "Washington Post"), (r"economist", "The Economist"), (r"substack", "Substack"),
     (r"patreon", "Patreon"), (r"openai|chatgpt", "ChatGPT"), (r"anthropic|claude\.ai", "Claude"),
     (r"github", "GitHub"), (r"adobe", "Adobe"), (r"microsoft|msft|xbox", "Microsoft"), (r"dropbox", "Dropbox"),
+    (r"nord ?vpn", "NordVPN"), (r"express ?vpn", "ExpressVPN"), (r"proton ?(?:vpn|mail|one)|protonvpn", "Proton"),
     (r"1password", "1Password"), (r"notion", "Notion"), (r"duolingo", "Duolingo"), (r"headspace", "Headspace"),
     (r"\bcalm\b", "Calm"), (r"peloton", "Peloton"), (r"strava", "Strava"), (r"classpass", "ClassPass"),
     (r"equinox", "Equinox"), (r"planet ?fitness", "Planet Fitness"), (r"playstation|sony ?ie|\bpsn\b", "PlayStation Plus"),
@@ -276,7 +277,7 @@ KINDS = ("auto", "sub", "other")
 GROUPS = (
     ("Streaming", "🎬"), ("Music & audio", "🎧"), ("Cloud & storage", "☁️"), ("Software & AI", "💻"),
     ("News & reading", "📰"), ("Fitness & wellness", "🏋️"), ("Gaming", "🎮"), ("Phone & internet", "📱"),
-    ("Shopping & delivery", "📦"), ("Housing & utilities", "🏠"), ("Insurance", "🛡️"), ("Other", "🔁"),
+    ("Shopping & delivery", "📦"), ("Housing & utilities", "🏠"), ("Insurance", "🛡️"), ("Security & VPN", "🔒"), ("Other", "🔁"),
 )
 GROUP_EMOJI = dict(GROUPS)
 KNOWN_GROUP = {
@@ -285,8 +286,9 @@ KNOWN_GROUP = {
     "Crunchyroll": "Streaming", "Spotify": "Music & audio", "Apple Music": "Music & audio", "Audible": "Music & audio",
     "iCloud+": "Cloud & storage", "Apple (App Store / iCloud)": "Cloud & storage", "Google One": "Cloud & storage",
     "Dropbox": "Cloud & storage", "Google Play": "Software & AI", "ChatGPT": "Software & AI", "Claude": "Software & AI",
-    "GitHub": "Software & AI", "Adobe": "Software & AI", "Microsoft": "Software & AI", "1Password": "Software & AI",
-    "Notion": "Software & AI", "Zoom": "Software & AI", "Duolingo": "Software & AI", "LinkedIn": "Software & AI",
+    "GitHub": "Software & AI", "Adobe": "Software & AI", "Microsoft": "Software & AI", "1Password": "Security & VPN",
+    "Notion": "Software & AI", "NordVPN": "Security & VPN", "ExpressVPN": "Security & VPN",
+    "Proton": "Security & VPN", "Zoom": "Software & AI", "Duolingo": "Software & AI", "LinkedIn": "Software & AI",
     "Kindle Unlimited": "News & reading", "New York Times": "News & reading", "Wall Street Journal": "News & reading",
     "Washington Post": "News & reading", "The Economist": "News & reading", "Substack": "News & reading",
     "Patreon": "News & reading", "Headspace": "Fitness & wellness", "Calm": "Fitness & wellness",
@@ -334,17 +336,19 @@ def install(db):
         PRIMARY KEY(account_id, source, currency, clean_key, amount))""")
     if "grp" not in {r[1] for r in db.execute("PRAGMA table_info(subscription_labels)")}:
         db.execute("ALTER TABLE subscription_labels ADD COLUMN grp TEXT NOT NULL DEFAULT ''")
+    if "cancelled_on" not in {r[1] for r in db.execute("PRAGMA table_info(subscription_labels)")}:
+        db.execute("ALTER TABLE subscription_labels ADD COLUMN cancelled_on TEXT NOT NULL DEFAULT ''")
 
 
 def load_labels(db):
-    """{(account, source, currency, key): [(Decimal amount, name, note, kind, group)]}; empty before install."""
+    """{(account, source, currency, key): [(Decimal amount, name, note, kind, group, cancelled_on)]}; empty before install."""
     found = {}
     try:
-        cursor = db.execute("SELECT account_id, source, currency, clean_key, amount, name, note, kind, grp FROM subscription_labels")
+        cursor = db.execute("SELECT account_id, source, currency, clean_key, amount, name, note, kind, grp, cancelled_on FROM subscription_labels")
     except sqlite3.OperationalError:
         return found
-    for account, source, currency, key, amount, name, note, kind, group in cursor:
-        found.setdefault((account, source, currency, key), []).append((Decimal(amount), name, note, kind, group))
+    for account, source, currency, key, amount, name, note, kind, group, cancelled in cursor:
+        found.setdefault((account, source, currency, key), []).append((Decimal(amount), name, note, kind, group, cancelled))
     return found
 
 
@@ -367,16 +371,21 @@ def clean_text(value, limit):
     return value
 
 
-def save_label(db, series, *, name, note, kind, group=""):
+def save_label(db, series, *, name, note, kind, group="", cancelled_on=""):
     """Store your label at the series' current price (older labels of the same series are replaced)."""
     if kind not in KINDS or (group and group not in GROUP_EMOJI):
         raise ValueError("kind")
     name, note = clean_text(name, NAME_MAX), clean_text(note, NOTE_MAX)
+    if cancelled_on:
+        try:
+            date.fromisoformat(cancelled_on)
+        except ValueError:
+            raise ValueError("cancelled") from None
     account, source, currency, key = series.key
     amounts = sorted({str(a) for _d, a, _r in series.rows})
     db.execute(f"""DELETE FROM subscription_labels WHERE account_id=? AND source=? AND currency=? AND clean_key=?
                    AND amount IN ({",".join("?" * len(amounts))})""", (account, source, currency, key, *amounts))
-    if name or note or group or kind != "auto":
-        db.execute("""INSERT INTO subscription_labels (account_id, source, currency, clean_key, amount, name, note, kind, grp)
-                      VALUES (?,?,?,?,?,?,?,?,?)""",
-                   (account, source, currency, key, str(series.amount), name, note, kind, group))
+    if name or note or group or cancelled_on or kind != "auto":
+        db.execute("""INSERT INTO subscription_labels (account_id, source, currency, clean_key, amount, name, note, kind, grp, cancelled_on)
+                      VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                   (account, source, currency, key, str(series.amount), name, note, kind, group, cancelled_on))
