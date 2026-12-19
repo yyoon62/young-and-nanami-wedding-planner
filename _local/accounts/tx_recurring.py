@@ -26,7 +26,7 @@ CADENCES = (
 )
 SAME_PRICE = Decimal("0.005")       # a subscription charges the same amount each time (0.5% or 5¢ for tax/FX rounding)
 SAME_CENTS = Decimal("0.05")
-PRICE_STEP = Decimal("0.30")        # ... except one price change of up to 30%, once 3 charges set the price
+PRICE_STEP = Decimal("0.30")        # ... except one price change of up to 30%, once 2 charges set the price (then 2 must follow)
 PENDING_DRIFT = Decimal("0.30")     # a pending charge near the due date, within 30% of the latest amount
 PER_YEAR = {"weekly": Decimal("365.25") / 7, "every 2 weeks": Decimal("365.25") / 14, "monthly": Decimal(12),
             "quarterly": Decimal(4), "yearly": Decimal(1)}
@@ -114,10 +114,19 @@ def _chain(charges, start, period, tolerance, skip):
             continue
         if _same(charge[1], last[1]):
             chain.append(charge)
-        elif not stepped and len(chain) >= 3 and _close(charge[1], last[1], PRICE_STEP):
+        elif not stepped and len(chain) >= 2 and _close(charge[1], last[1], PRICE_STEP):
             chain.append(charge)
             stepped = True
     return chain
+
+
+def _step_ok(chain):
+    """A price change is fine after 3 or more charges at the old price; after only 2 it needs 2 at the new price too (a
+    plan that went up once: 12.99, 12.99, 14.99, 14.99), so one odd charge is not taken for a price rise."""
+    for k in range(1, len(chain)):
+        if not _same(chain[k][1], chain[k - 1][1]):
+            return k >= 3 or len(chain) - k >= 2
+    return True
 
 
 def _crowded(charges, chain):
@@ -136,7 +145,7 @@ def _best(charges):
     for label, period, tolerance, fewest, skip in CADENCES:
         for start in range(len(charges)):
             chain = _chain(charges, start, period, tolerance, skip)
-            if len(chain) < fewest or (len(chain) == 2 and chain[0][1] != chain[1][1]):
+            if len(chain) < fewest or not _step_ok(chain) or (len(chain) == 2 and chain[0][1] != chain[1][1]):
                 continue                    # two charges only (yearly) must be to the cent
             # Longest wins; on a tie the earlier cadence (the shorter period) is kept.
             if (best is None or len(chain) > len(best[0])) and not _crowded(charges, chain):
@@ -349,17 +358,20 @@ def install(db):
         db.execute("ALTER TABLE subscription_labels ADD COLUMN grp TEXT NOT NULL DEFAULT ''")
     if "cancelled_on" not in {r[1] for r in db.execute("PRAGMA table_info(subscription_labels)")}:
         db.execute("ALTER TABLE subscription_labels ADD COLUMN cancelled_on TEXT NOT NULL DEFAULT ''")
+    if "still_paying" not in {r[1] for r in db.execute("PRAGMA table_info(subscription_labels)")}:
+        db.execute("ALTER TABLE subscription_labels ADD COLUMN still_paying INTEGER NOT NULL DEFAULT 0")
 
 
 def load_labels(db):
-    """{(account, source, currency, key): [(Decimal amount, name, note, kind, group, cancelled_on)]}; empty before install."""
+    """{(account, source, currency, key): [(Decimal amount, name, note, kind, group, cancelled_on, still_paying)]}; empty before install."""
     found = {}
     try:
-        cursor = db.execute("SELECT account_id, source, currency, clean_key, amount, name, note, kind, grp, cancelled_on FROM subscription_labels")
+        cursor = db.execute("SELECT account_id, source, currency, clean_key, amount, name, note, kind, grp, cancelled_on, still_paying FROM subscription_labels")
     except sqlite3.OperationalError:
         return found
-    for account, source, currency, key, amount, name, note, kind, group, cancelled in cursor:
-        found.setdefault((account, source, currency, key), []).append((Decimal(amount), name, note, kind, group, cancelled))
+    for account, source, currency, key, amount, name, note, kind, group, cancelled, still in cursor:
+        found.setdefault((account, source, currency, key), []).append(
+            (Decimal(amount), name, note, kind, group, cancelled, bool(still)))
     return found
 
 
@@ -382,7 +394,7 @@ def clean_text(value, limit):
     return value
 
 
-def save_label(db, series, *, name, note, kind, group="", cancelled_on=""):
+def save_label(db, series, *, name, note, kind, group="", cancelled_on="", still_paying=False):
     """Store your label at the series' current price (older labels of the same series are replaced)."""
     if kind not in KINDS or (group and group not in GROUP_EMOJI):
         raise ValueError("kind")
@@ -396,7 +408,8 @@ def save_label(db, series, *, name, note, kind, group="", cancelled_on=""):
     amounts = sorted({str(a) for _d, a, _r in series.rows})
     db.execute(f"""DELETE FROM subscription_labels WHERE account_id=? AND source=? AND currency=? AND clean_key=?
                    AND amount IN ({",".join("?" * len(amounts))})""", (account, source, currency, key, *amounts))
-    if name or note or group or cancelled_on or kind != "auto":
-        db.execute("""INSERT INTO subscription_labels (account_id, source, currency, clean_key, amount, name, note, kind, grp, cancelled_on)
-                      VALUES (?,?,?,?,?,?,?,?,?,?)""",
-                   (account, source, currency, key, str(series.amount), name, note, kind, group, cancelled_on))
+    still = 1 if still_paying and not cancelled_on else 0          # cancelling wins over keeping
+    if name or note or group or cancelled_on or still or kind != "auto":
+        db.execute("""INSERT INTO subscription_labels (account_id, source, currency, clean_key, amount, name, note, kind, grp, cancelled_on, still_paying)
+                      VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                   (account, source, currency, key, str(series.amount), name, note, kind, group, cancelled_on, still))

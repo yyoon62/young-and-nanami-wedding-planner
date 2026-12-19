@@ -336,6 +336,49 @@ class Credits(Base, unittest.TestCase):
         self.assertIn("$1.00", fold.split("Netflix refund or credit", 1)[1].split("</tr>", 1)[0])    # 12 / 12 months
 
 
+class Duplicates(Base, unittest.TestCase):
+    def test_a_subscription_that_changed_its_statement_text_is_one_not_two(self):
+        self.put(("2026-01-12", "2026-02-12", "2026-03-12", "2026-04-12"), "-26.99", "PAYPAL *NETFLIX 402-935-7733")
+        self.put(("2026-05-12", "2026-06-12", "2026-07-12", "2026-08-12", "2026-09-12", "2026-10-12", "2026-11-12"),
+                 "-26.99", "NETFLIX.COM")
+        html = self.html()
+        self.assertEqual(html.count(">Netflix</a>"), 1)
+        self.assertNotIn("Cancelled and likely cancelled", html)
+        row = self.card_html(html, "Netflix")
+        self.assertIn("next ~Dec 12", row)
+        opened = self.html(f"open={self.row_of('NETFLIX.COM')}")
+        self.assertIn("Paying for 10 months", self.card_html(opened, "Netflix"))      # Jan to Nov, both texts
+
+    def test_the_same_service_on_two_cards_stays_two_subscriptions(self):
+        self.put(("2026-09-04", "2026-10-04", "2026-11-04"), "-10.99", "SPOTIFY USA")
+        self.put(("2026-09-14", "2026-10-14", "2026-11-14"), "-10.99", "SPOTIFY USA", account=self.nanami)
+        self.assertEqual(self.html().count(">Spotify</a>"), 2)
+
+    def test_a_price_rise_after_two_charges_is_still_one_subscription(self):
+        self.put(("2026-09-13", "2026-10-12"), "-12.99", "Prime Video Channels")
+        self.put(("2026-11-12", "2026-12-13"), "-14.99", "Prime Video Channels")
+        self.assertIn("Prime Video Channels", self.html(""))                  # detected (as other recurring)
+        # one odd higher charge is not a price rise
+        self.put(("2026-09-09", "2026-10-09"), "-5.00", "LONE MERCHANT")
+        self.put(("2026-11-09",), "-9.00", "LONE MERCHANT")
+        self.assertNotIn("Lone Merchant", self.html(""))
+
+    def test_still_paying_keeps_a_stopped_one_active_and_cancelling_wins(self):
+        self.put(("2026-03-20", "2026-04-20", "2026-05-20", "2026-06-20"), "-10.99", "SPOTIFY USA")   # looks stopped
+        self.assertIn("Cancelled and likely cancelled (1)", self.html())
+        row = self.row_of("SPOTIFY USA")
+        self.post(row=str(row), name="", note="", kind="auto", still_paying="1")
+        html = self.html()
+        self.assertNotIn("Cancelled and likely cancelled", html)
+        self.assertIn("✅ kept · last Jun 20", self.card_html(html, "Spotify"))
+        self.assertIn('name="still_paying" value="1" checked', self.html(f"open={row}"))
+        tiles = html.split('<div class="stack-tiles">', 1)[1].split("</div></div>", 1)[0]
+        self.assertIn("<strong>1</strong>", tiles)
+        self.post(row=str(row), name="", note="", kind="auto", still_paying="1", cancelled_on="2026-11-01")
+        self.assertEqual(self.db.execute("SELECT still_paying FROM subscription_labels").fetchone(), (0,))
+        self.assertIn("Cancelled and likely cancelled (1)", self.html())
+
+
 class Empty(Base, unittest.TestCase):
     def test_no_subscriptions_yet(self):
         self.put(("2026-11-02",), "-40.00", "BOOKSHOP")
