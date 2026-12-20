@@ -23,7 +23,8 @@ from test_hosted import CONFIG
 SENTINEL = b"ZZ-SENTINEL-COFFEE"
 SCRIPT = str(HERE / "deploy" / "export_scrubbed.py")
 TX_TABLES = ("account_transactions", "transaction_coverage", "transaction_merchant_rules",
-             "classifier_cache", "classifier_settings", "transaction_holds", "subscription_labels")
+             "classifier_cache", "classifier_settings", "transaction_holds", "subscription_labels",
+             "manual_subscriptions")
 
 
 def sha(path):
@@ -56,6 +57,8 @@ def make_source(folder, name="source.sqlite3"):
         db.execute("""INSERT INTO subscription_labels (account_id,source,currency,clean_key,amount,name,note,kind)
             VALUES (?,?,'USD','zz-sentinel-coffee','3.50','ZZ-SENTINEL-COFFEE club','','sub')""",
                    (checking, seed_fictional.TX_SOURCE))
+        db.execute("""INSERT INTO manual_subscriptions (account_id,currency,name,amount,cadence,last_date)
+            VALUES (?, 'USD', 'ZZ-SENTINEL-COFFEE yearly', '9.99', 'yearly', '2026-11-02')""", (checking,))
         db.execute("INSERT INTO fetch_attempts VALUES (1.0)")
         db.execute("INSERT INTO hosted_identities VALUES ('member.one@gmail.com','sub-1')")
         db.execute("INSERT INTO hosted_sessions VALUES ('sid','member.one@gmail.com','csrf',4102444800)")
@@ -251,7 +254,7 @@ class Policy(Base):
         Auth(path, CONFIG)
         acknowledged_excluded = {"account_transactions", "transaction_coverage", "transaction_merchant_rules",
                                  "transaction_categories", "classifier_cache", "classifier_settings", "transaction_holds",
-                                 "subscription_labels"}
+                                 "subscription_labels", "manual_subscriptions"}
         names = {r[0] for r in sqlite3.connect(path).execute(
             "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
         unclassified = names - set(hosted_guard.HOSTED_TABLES) - acknowledged_excluded
@@ -276,7 +279,7 @@ class Policy(Base):
         found = dict(hosted_guard.check(source))
         self.assertEqual(found, {"account_transactions": 4, "transaction_coverage": 1, "transaction_merchant_rules": 2,
                                  "classifier_cache": 1, "classifier_settings": 1, "transaction_holds": 1,
-                                 "subscription_labels": 1})
+                                 "subscription_labels": 1, "manual_subscriptions": 1})
         self.assertEqual(sha(source), before)
         self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ["out", "source.sqlite3"])
         with self.assertRaisesRegex(hosted_guard.Refused, r"account_transactions holds 4 rows.*export_scrubbed\.py"):

@@ -154,7 +154,7 @@ class Page(Base, unittest.TestCase):
         self.assertIn("error=cancelled", self.post(row=str(row), name="", note="", kind="auto", cancelled_on="soon"))
 
     def test_a_vpn_is_named_and_filed_under_security(self):
-        self.put(("2025-11-05", "2026-11-05"), "-99.99", "NORDVPN.COM")
+        self.put(("2025-11-05", "2026-11-05"), "-59.00", "NORDVPN.COM")
         html = self.html()
         self.assertIn('scope="colgroup">🔒 Security &amp; VPN', html)
         self.assertIn(">NordVPN</a>", html)
@@ -402,6 +402,77 @@ class Duplicates(Base, unittest.TestCase):
         self.assertIn("Cancelled and likely cancelled (1)", self.html())
 
 
+class Manual(Base, unittest.TestCase):
+    def add(self, **fields):
+        data = {"action": "add", "name": "NordVPN", "amount": "79.00", "cadence": "yearly", "last_date": "2026-11-05",
+                "card": str(self.card), "group": "", "note": ""}
+        data.update(fields)
+        return self.post(**data)
+
+    def test_a_yearly_subscription_added_by_hand_shows_up_with_its_costs(self):
+        location = self.add()
+        anchor = int(re.search(r"open=(\d+)", location).group(1))
+        self.assertGreater(anchor, 10 ** 12)
+        html = self.html(urlsplit(location).query)
+        row = self.card_html(html, "NordVPN")
+        self.assertIn("yearly", row)
+        self.assertIn("$79.00", row)
+        self.assertIn("$6.58", row)                                           # a twelfth a month
+        self.assertIn("next ~Nov 5, 2027", row)
+        self.assertIn("✋", row)
+        self.assertIn("Added by hand", row)
+        self.assertIn('scope="colgroup">🔒 Security &amp; VPN', html)           # a known service gets its category
+        tiles = html.split('<div class="stack-tiles">', 1)[1].split("</div></div>", 1)[0]
+        self.assertIn("<strong>1</strong>", tiles)
+        self.assertIn("$79.00", tiles)                                        # a year
+
+    def test_what_you_type_is_checked(self):
+        for fields, code in (({"name": ""}, "addname"), ({"name": "x" * 41}, "addname"), ({"amount": "free"}, "addamount"),
+                             ({"amount": "-5"}, "addamount"), ({"amount": "0"}, "addamount"), ({"cadence": "daily"}, "addcadence"),
+                             ({"last_date": "2026-12-25"}, "adddate"), ({"last_date": "soon"}, "adddate"),
+                             ({"card": "9999"}, "addcard"), ({"card": "abc"}, "addcard"), ({"group": "Nope"}, "group")):
+            self.assertIn(f"error={code}", self.add(**fields), fields)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM manual_subscriptions").fetchone(), (0,))
+        self.assertIn("Give it a name", self.html("error=addname"))
+
+    def test_a_card_outside_the_view_is_refused(self):
+        self.assertIn("error=addcard", self.add(view="Young", card=str(self.nanami)))
+        self.assertNotIn("error=", self.add(view="Nanami", card=str(self.nanami)))
+        self.assertIn(">NordVPN</a>", self.html("view=Nanami"))
+        self.assertNotIn(">NordVPN</a>", self.html("view=Young"))
+
+    def test_the_form_lists_only_the_cards_of_the_view(self):
+        form = self.html("view=Young").split('id="add"', 1)[1].split("</form>", 1)[0]
+        self.assertIn("Fictional Card", form)
+        self.assertNotIn("Nanami Card", form)
+
+    def test_it_can_be_named_cancelled_and_removed(self):
+        anchor = int(re.search(r"open=(\d+)", self.add()).group(1))
+        self.post(row=str(anchor), name="NordVPN family", note="", kind="auto", cancelled_on="2026-11-20")
+        html = self.html()
+        self.assertIn("NordVPN family", html.split("Cancelled and likely cancelled", 1)[1])
+        self.assertIn("<strong>0</strong>", html.split('<div class="stack-tiles">', 1)[1].split("</div></div>", 1)[0])
+        self.assertIn("Remove this entry", self.html(f"open={anchor}"))
+        self.post(row=str(anchor), action="delete")
+        self.assertNotIn(">NordVPN family</a>", self.html())
+        self.assertEqual(self.db.execute("SELECT count(*) FROM manual_subscriptions").fetchone(), (0,))
+        self.assertEqual(self.db.execute("SELECT count(*) FROM subscription_labels").fetchone(), (0,))
+
+    def test_it_steps_aside_once_the_transactions_show_it(self):
+        self.add(last_date="2026-11-05")
+        self.assertEqual(self.html().count(">NordVPN</a>"), 1)
+        self.put(("2025-11-05", "2026-11-05"), "-79.00", "NORDVPN.COM")             # two yearly charges: detected
+        html = self.html()
+        self.assertEqual(html.count(">NordVPN</a>"), 1)
+        self.assertNotIn("✋", html)
+
+    def test_the_chart_counts_it(self):
+        self.add()
+        chart = self.html().split('<section class="sub-chart"', 1)[1].split("</section>", 1)[0]
+        self.assertIn("Dec 2026 (projected): $6.58 a month", chart)
+        self.assertIn("Nov 2026: $6.58 a month", chart)
+
+
 class Empty(Base, unittest.TestCase):
     def test_no_subscriptions_yet(self):
         self.put(("2026-11-02",), "-40.00", "BOOKSHOP")
@@ -428,6 +499,24 @@ class Server(Base, unittest.TestCase):
                                                                    name="Netflix (Nanami)", note="", kind="auto"))
             self.assertEqual(status, 303)
             self.assertIn(">Netflix (Nanami)</a>", fetch(srv, headers["Location"].split("#")[0])[2])
+
+
+class ManualServer(Base, unittest.TestCase):
+    def test_adding_by_hand_works_through_the_server_and_needs_the_token(self):
+        from l29_fixture import fetch, running
+        fields = dict(view="Household", action="add", name="NordVPN", amount="79.00", cadence="yearly",
+                      last_date="2026-11-05", card=str(self.card), group="", note="")
+        with running(self.path) as srv:
+            self.assertIn("Add a subscription by hand", fetch(srv, "/subscriptions")[2])
+            from contextlib import closing
+            from http.client import HTTPConnection
+            from urllib.parse import urlencode
+            with closing(HTTPConnection("127.0.0.1", srv.server_port, timeout=5)) as conn:
+                conn.request("POST", "/subscriptions", urlencode(fields), {"Content-Type": "application/x-www-form-urlencoded"})
+                self.assertEqual(conn.getresponse().status, 403)                       # no page token
+            status, headers, _ = fetch(srv, "/subscriptions", fields)
+            self.assertEqual(status, 303)
+            self.assertIn(">NordVPN</a>", fetch(srv, headers["Location"].split("#")[0])[2])
 
 
 if __name__ == "__main__":
