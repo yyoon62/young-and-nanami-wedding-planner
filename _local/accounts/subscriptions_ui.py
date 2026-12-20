@@ -9,7 +9,7 @@ description, category and whether it is a subscription; one small POST to /subsc
 token, or session + exact origin + CSRF on the host), stored per merchant series in `subscription_labels`. Detection
 itself: tx_recurring (read time, nothing stored).
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
 from html import escape
@@ -56,6 +56,7 @@ class Item:
     charges: tuple = ()         # every charge at this merchant (date, amount, row_id), oldest first
     _today: object = None
     cancelled_on: object = None  # the day you said you cancelled it (a date), or None
+    kept: bool = False           # you said you still pay for it (so it is never "likely cancelled")
 
     @property
     def charged_after_cancel(self):
@@ -102,8 +103,9 @@ def gather(db, view, today, *, household_matching=True):
             continue
         seen.add(id(s))
         label = label_of(s, labels)
-        _amount, name, note, kind, group, cancelled = label or (None, "", "", "auto", "", "")
+        _amount, name, note, kind, group, cancelled, still = label or (None, "", "", "auto", "", "", False)
         cancelled_on = date.fromisoformat(cancelled) if cancelled else None
+        kept = bool(still) and not cancelled_on
         service = known_name(s.name) or known_name(s.key[3])
         if kind == "auto":
             is_sub = (r["category"] or "").casefold() == SUBSCRIPTIONS.casefold() or bool(service)
@@ -112,9 +114,39 @@ def gather(db, view, today, *, household_matching=True):
         chosen = group in GROUP_EMOJI
         group = group if chosen else guess_group(service, r["category"])
         items.append(Item(s, r, name or guessed_name(s), bool(name or service), note, kind, is_sub,
-                          s.active(today) and not cancelled_on, service, group, chosen, tuple(by_key.get(s.key, ())),
-                          today, cancelled_on))
+                          (s.active(today) or kept) and not cancelled_on, service, group, chosen,
+                          tuple(by_key.get(s.key, ())), today, cancelled_on, kept))
+    items = merge_continuing(items)
     items.sort(key=lambda i: (-i.series.monthly_cost, i.name.casefold()))
+    return items
+
+
+def merge_continuing(items):
+    """One subscription whose statement text changed (PayPal *Netflix, then Netflix) is two series that never overlap.
+    When the same known service on the same card and currency, at the same price, picks up within two periods after
+    an earlier series stopped, they are one subscription: the earlier one's charges join the later one's."""
+    items = list(items)
+    merged = True
+    while merged:
+        merged = False
+        for a in items:
+            if not a.service:
+                continue
+            for b in items:
+                if (b is a or b.service != a.service or b.series.key[0] != a.series.key[0]
+                        or b.series.key[2] != a.series.key[2] or not _same(a.series.amount, b.series.amount)):
+                    continue
+                gap = (b.series.rows[0][0] - a.series.last_date).days
+                if 0 < gap <= 2 * a.series.period + a.series.tolerance + 5:
+                    seen = {c[2] for c in b.charges}
+                    b.series = replace(b.series, rows=a.series.rows + b.series.rows)
+                    b.charges = tuple(sorted(b.charges + tuple(c for c in a.charges if c[2] not in seen),
+                                             key=lambda c: (c[0], c[2])))
+                    items.remove(a)
+                    merged = True
+                    break
+            if merged:
+                break
     return items
 
 
@@ -235,6 +267,8 @@ def _drawer(i, view, cat, token, today, keep):
             f'value="{escape(i.note)}" placeholder="e.g. Nanami’s 200 GB iCloud, family plan" autocomplete="off"></label>'
             f'<label class="bkt-field"><span>Category</span>{_group_select(i)}</label>'
             f'<div class="bkt-field"><span>Subscription?</span>{_chips(i.kind)}</div>'
+            f'<label class="bkt-chip sub-keep"><input type="checkbox" name="still_paying" value="1"{" checked" if i.kept else ""}>'
+            '<span>✅ I still pay for this (keep it active even if no charge shows)</span></label>'
             '<label class="bkt-field"><span>I cancelled it on (leave empty if you still pay)</span>'
             f'<input type="date" name="cancelled_on" value="{i.cancelled_on.isoformat() if i.cancelled_on else ""}" '
             f'max="{(today + timedelta(days=366)).isoformat()}"></label>'
@@ -251,6 +285,9 @@ def _row(i, view, cat, token, today, opened, keep, credit=""):
             when += (f' <a class="amt-out" rel="nofollow" href="{escape(_link(view, cat=cat, open=i.anchor, **keep))}#sub-{i.anchor}" '
                      f'title="Charged again on {late[-1][0]:%b} {late[-1][0].day}, after you cancelled">'
                      '⚠️ still charged</a>')
+    elif i.kept and s.next_date < today:
+        when = (f'<span title="You said you still pay for it, but no charge came since {_day(s.last_date, today)}">'
+                f'✅ kept · last {_day(s.last_date, today)}</span>')
     elif i.active:
         when = f'next ~{_day(s.next_date, today)}'
     else:
@@ -409,7 +446,7 @@ def info():
             'one either way.</li>'
             '<li>💸 A month and 📅 A year add up the active subscriptions at their latest price; a yearly one counts '
             'a twelfth a month.</li>'
-            '<li>🛑 <strong>Cancelled</strong>: one you marked cancelled with Edit leaves the totals at once and warns if it is still charged. <strong>Likely cancelled</strong>: a subscription whose charge is overdue (a monthly one gets a '
+            '<li>✅ A subscription that moved to new statement text (PayPal *Netflix, then Netflix) is one subscription, not two. One wrongly shown as likely cancelled can be kept with <em>I still pay for this</em> in Edit.</li><li>🛑 <strong>Cancelled</strong>: one you marked cancelled with Edit leaves the totals at once and warns if it is still charged. <strong>Likely cancelled</strong>: a subscription whose charge is overdue (a monthly one gets a '
             'missed month of grace), with its last charge in the last 6 months.</li>'
             '<li>Transfers and card payments are never listed. Owners follow the account (or the transaction’s own '
             'owner).</li></ul></details>')
@@ -539,5 +576,5 @@ def post(db, data, *, allowed_views):
         if len(value) > limit or not value.isprintable():
             return back(error=field_name)
     save_label(db, series, name=data.get("name", ""), note=data.get("note", ""), kind=kind, group=group,
-               cancelled_on=cancelled_on)
+               cancelled_on=cancelled_on, still_paying=data.get("still_paying") == "1")
     return back()
