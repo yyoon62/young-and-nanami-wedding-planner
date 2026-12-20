@@ -463,13 +463,15 @@ def chart_options(data):
     range_key = data.get("range", subscriptions_chart.DEFAULT_RANGE)
     ahead_key = data.get("ahead", subscriptions_chart.DEFAULT_AHEAD)
     other = data.get("other", "")
+    mode = data.get("mode", subscriptions_chart.DEFAULT_MODE)
     if (range_key not in {k for k, _l, _m in subscriptions_chart.RANGES}
-            or ahead_key not in {k for k, _l, _m in subscriptions_chart.AHEAD} or other not in ("", "1")):
+            or ahead_key not in {k for k, _l, _m in subscriptions_chart.AHEAD} or other not in ("", "1")
+            or mode not in {k for k, _l in subscriptions_chart.MODES}):
         raise Problem(400, "Unknown chart option.")
-    return range_key, ahead_key, other == "1"
+    return range_key, ahead_key, other == "1", mode
 
 
-def chart_keep(range_key, ahead_key, other_on):
+def chart_keep(range_key, ahead_key, other_on, mode=subscriptions_chart.DEFAULT_MODE):
     """The chart settings that differ from the defaults, as link/form fields (so a click elsewhere keeps them)."""
     keep = {}
     if range_key != subscriptions_chart.DEFAULT_RANGE:
@@ -478,13 +480,15 @@ def chart_keep(range_key, ahead_key, other_on):
         keep["ahead"] = ahead_key
     if other_on:
         keep["other"] = "1"
+    if mode != subscriptions_chart.DEFAULT_MODE:
+        keep["mode"] = mode
     return keep
 
 
 def _params(query):
     pairs = parse_qsl(query or "", keep_blank_values=True)
     data = dict(pairs)
-    if len(data) != len(pairs) or set(data) - {"view", "open", "error", "cat", "range", "ahead", "other"}:
+    if len(data) != len(pairs) or set(data) - {"view", "open", "error", "cat", "range", "ahead", "other", "mode"}:
         raise Problem(400, "Invalid subscriptions link.")
     return data
 
@@ -500,8 +504,8 @@ def render(db, query, *, token, allowed_views, today):
     cat = data.get("cat", "")
     if cat and cat not in GROUP_EMOJI:
         raise Problem(400, "Unknown category.")
-    range_key, ahead_key, other_on = chart_options(data)
-    keep = chart_keep(range_key, ahead_key, other_on)
+    range_key, ahead_key, other_on, mode = chart_options(data)
+    keep = chart_keep(range_key, ahead_key, other_on, mode)
     opened = int(data["open"]) if data.get("open", "").isdigit() and len(data["open"]) < 19 else None
     error = ERRORS.get(data.get("error", ""))
     everything = gather(db, view, today, household_matching="Household" in allowed_views)
@@ -524,7 +528,8 @@ def render(db, query, *, token, allowed_views, today):
 
     def chart_links(**changes):
         merged = {**keep, **{k: v for k, v in changes.items()}}
-        defaults = {"range": subscriptions_chart.DEFAULT_RANGE, "ahead": subscriptions_chart.DEFAULT_AHEAD, "other": ""}
+        defaults = {"range": subscriptions_chart.DEFAULT_RANGE, "ahead": subscriptions_chart.DEFAULT_AHEAD, "other": "",
+                    "mode": subscriptions_chart.DEFAULT_MODE}
         return _link(view, cat=cat, **{k: v for k, v in merged.items() if v != defaults.get(k)})
 
     programs = subscriptions_credits.load(db, view, today)
@@ -535,7 +540,7 @@ def render(db, query, *, token, allowed_views, today):
             offsets[program.currency] = offsets.get(program.currency, Decimal(0)) + offset
     eligible = [i for i in everything if i.is_sub or other_on]
     chart = subscriptions_chart.render(eligible, [i for i in eligible if not cat or i.group == cat], today, range_key,
-                                       ahead_key, chart_links, other_on=other_on)
+                                       ahead_key, mode, chart_links, other_on=other_on)
     return (_tabs(view, allowed_views, keep) + notice
             + '<section class="subs" aria-labelledby="subs-heading"><h2 id="subs-heading" class="sr">Subscriptions</h2>'
             + _tiles(subs, others, offsets) + chart + chips
