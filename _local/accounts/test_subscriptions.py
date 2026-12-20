@@ -299,10 +299,10 @@ class Credits(Base, unittest.TestCase):
         self.put(("2026-10-21",), "-12.95", "Walmart+ Member 10/26 02737 8009666546 AR")
         self.put(("2026-11-21",), "-12.95", "WALMART+ MEMBER 11/26 WALMART.COM AR")
         self.put(("2026-09-08", "2026-10-08", "2026-11-08"), "-9.99", "UBER   *ONE MEMBERSHIP")
-        self.put(("2026-08-22", "2026-09-22", "2026-10-22", "2026-11-22"), "25.00", "Platinum Digital Entertainment Credit",
+        self.put(("2026-08-22", "2026-09-22", "2026-10-22", "2026-11-22"), "25.00", "Card Digital Entertainment Credit",
                  account=self.nanami)
-        self.put(("2026-09-22", "2026-10-22", "2026-11-22"), "12.95", "Platinum Walmart+ Credit")
-        self.put(("2026-12-01",), "200.00", "Platinum Oura Ring Credit")             # not a subscription credit
+        self.put(("2026-09-22", "2026-10-22", "2026-11-22"), "12.95", "Card Walmart+ Credit")
+        self.put(("2026-12-01",), "200.00", "Card Ring Credit")             # not a subscription credit
 
     def test_uber_one_is_recognised_from_its_statement_text(self):
         html = self.html()
@@ -311,7 +311,7 @@ class Credits(Base, unittest.TestCase):
 
     def test_the_credits_table_compares_each_credit_with_what_it_pays_for(self):
         fold = self.html().split("🎁 Credits back</summary>", 1)[1].split("</details>", 1)[0]
-        self.assertNotIn("Oura", fold)
+        self.assertNotIn("Ring", fold)
         digital = fold.split("Digital entertainment credit", 1)[1].split("</tr>", 1)[0]
         self.assertIn("$25.00", digital)                                   # the credit a month
         self.assertIn("Netflix, Disney+", digital)
@@ -349,9 +349,9 @@ class Credits(Base, unittest.TestCase):
 
 class Duplicates(Base, unittest.TestCase):
     def test_a_subscription_that_changed_its_statement_text_is_one_not_two(self):
-        self.put(("2026-01-12", "2026-02-12", "2026-03-12", "2026-04-12"), "-26.99", "PAYPAL *NETFLIX 402-935-7733")
+        self.put(("2026-01-12", "2026-02-12", "2026-03-12", "2026-04-12"), "-17.99", "PAYPAL *NETFLIX")
         self.put(("2026-05-12", "2026-06-12", "2026-07-12", "2026-08-12", "2026-09-12", "2026-10-12", "2026-11-12"),
-                 "-26.99", "NETFLIX.COM")
+                 "-17.99", "NETFLIX.COM")
         html = self.html()
         self.assertEqual(html.count(">Netflix</a>"), 1)
         self.assertNotIn("Cancelled and likely cancelled", html)
