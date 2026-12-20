@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install --only-binary=:all: -r _local/accounts/requirements-hosted.txt
+      - run: "pip install --only-binary=:all: -r _local/accounts/requirements-hosted.txt"
       - name: Unit tests (browser tests skip without Playwright)
         working-directory: _local/accounts
         run: python -m unittest discover
