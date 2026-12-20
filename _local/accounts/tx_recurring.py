@@ -76,6 +76,17 @@ class Series:
         return (self.amount * PER_YEAR[self.cadence] / 12).quantize(Decimal("0.01"))
 
 
+def merchant_key(row):
+    """The merchant a charge belongs to: its cleaned name. For a known service whose statement text drifts (a different
+    town, reference or word each month: 'walmart+ member walmart.com ar' / '... bentonville ar') only the first word
+    counts, so its charges still group into one series (as Apple's already do: its key is just 'apple'). Names of one
+    word are never changed, and services whose price differs still split into separate series by amount."""
+    key = clean_merchant(row["merchant"]) or clean_merchant(row["description"])
+    words = key.split()
+    known = known_name(key) or known_name(row["description"] or "")       # cleaning drops the + of Walmart+
+    return words[0] if len(words) > 1 and known else key
+
+
 def _close(a, b, drift):
     return abs(a - b) <= drift * max(a, b)
 
@@ -138,7 +149,7 @@ def find_series(rows):
     posted_date, amount). Transfers and credits must already be left out by the caller."""
     groups = {}
     for r in rows:
-        key = clean_merchant(r["merchant"]) or clean_merchant(r["description"])
+        key = merchant_key(r)
         if not key or not r["posted_date"]:
             continue
         try:
@@ -186,7 +197,7 @@ def charges_by_key(rows):
     """{series key: [(date, amount, row_id)] oldest first}: every charge at that merchant, in the pattern or not."""
     groups = {}
     for r in rows:
-        key = clean_merchant(r["merchant"]) or clean_merchant(r["description"])
+        key = merchant_key(r)
         try:
             amount = -Decimal(r["amount"])
             if key and r["posted_date"] and amount > 0:
@@ -216,7 +227,7 @@ class Recurring:
         if hit or not row.get("pending"):
             return hit
         key = (row["account_id"], row["source"], row["currency"],
-               clean_merchant(row["merchant"]) or clean_merchant(row["description"]))
+               merchant_key(row))
         try:
             amount = -Decimal(row["amount"])
             day = date.fromisoformat((row["pending_date"] or "")[:10])
@@ -266,7 +277,7 @@ KNOWN = (
     (r"nintendo", "Nintendo"), (r"steam", "Steam"), (r"t-?mobile", "T-Mobile"), (r"verizon", "Verizon"),
     (r"\bat ?& ?t\b|\batt\b", "AT&T"), (r"mint ?mobile", "Mint Mobile"), (r"google ?fi\b", "Google Fi"),
     (r"spectrum", "Spectrum"), (r"xfinity|comcast", "Xfinity"), (r"zoom\.us|\bzoom\b", "Zoom"),
-    (r"linkedin", "LinkedIn"), (r"uber ?one", "Uber One"), (r"dashpass|doordash", "DoorDash"),
+    (r"linkedin", "LinkedIn"), (r"uber\W*one", "Uber One"), (r"dashpass|doordash", "DoorDash"),
     (r"instacart", "Instacart+"), (r"costco", "Costco membership"), (r"walmart\+|walmart plus", "Walmart+"),
 )
 _KNOWN = tuple((re.compile(pattern), name) for pattern, name in KNOWN)

@@ -16,6 +16,7 @@ from html import escape
 from urllib.parse import parse_qsl, urlencode
 
 import subscriptions_chart
+import subscriptions_credits
 from transactions import period_snapshot
 from tx_money import fmt
 from tx_recurring import (GROUP_EMOJI, GROUPS, KINDS, NAME_MAX, NOTE_MAX, SERVICE_EMOJI, SUBSCRIPTIONS, Recurring,
@@ -129,7 +130,18 @@ def _sums(items, attr):
     return " + ".join(_money(v, c) for c, v in sorted(by.items())) or _money(0, "USD")
 
 
-def _tiles(subs, others):
+def _after_credits(subs, offsets):
+    """'after credits ≈ $X' for the month tile when a credit pays for part of the subscriptions, else ''."""
+    if not offsets:
+        return ""
+    by = {}
+    for i in subs:
+        by[i.row["currency"]] = by.get(i.row["currency"], Decimal(0)) + i.series.monthly_cost
+    parts = [_money(by.get(c, Decimal(0)) - v, c) for c, v in sorted(offsets.items()) if v]
+    return f"≈ {' + '.join(parts)} after credits" if parts else ""
+
+
+def _tiles(subs, others, offsets=None):
     count = len(subs)
     rises = sum(1 for i in subs if i.series.price_change > 0)
     extra = f'{len(others)} other recurring charge{"" if len(others) == 1 else "s"}'
@@ -137,7 +149,7 @@ def _tiles(subs, others):
             f'<div class="stack-tile"><small>🔁 Active subscriptions</small><strong>{count}</strong>'
             f'<span class="stack-sub">{extra}</span></div>'
             f'<div class="stack-tile"><small>💸 A month</small><strong>{_sums(subs, "monthly_cost")}</strong>'
-            '<span class="stack-sub">yearly ones spread over 12 months</span></div>'
+            f'<span class="stack-sub">{_after_credits(subs, offsets) or "yearly ones spread over 12 months"}</span></div>'
             f'<div class="stack-tile"><small>📅 A year</small><strong>{_sums(subs, "yearly_cost")}</strong>'
             f'<span class="stack-sub">{f"▲ {rises} price rise" + ("" if rises == 1 else "s") if rises else "at today’s prices"}'
             '</span></div></div>')
@@ -229,7 +241,7 @@ def _drawer(i, view, cat, token, today, keep):
             '<button class="bkt-go">💾 Save</button></form></div></td></tr>')
 
 
-def _row(i, view, cat, token, today, opened, keep):
+def _row(i, view, cat, token, today, opened, keep, credit=""):
     s, r = i.series, i.row
     c = r["currency"]
     if i.cancelled_on:
@@ -269,7 +281,7 @@ def _row(i, view, cat, token, today, opened, keep):
            f'<th scope="row" class="acct-cell"><div class="acct-info"><span class="acct-name">'
            f'<span class="tx-emoji" aria-hidden="true">{escape(i.emoji)}</span> '
            f'<a class="sub-name" rel="nofollow" href="{escape(close_href if opened else open_href)}" '
-           f'title="Show when each charge happened">{escape(i.name)}</a>{warn}{unsure}</span>'
+           f'title="Show when each charge happened">{escape(i.name)}</a>{warn}{unsure}{credit}</span>'
            f'<span class="acct-sub tx-acct" title="{escape(r["nickname"])} · statement name: {escape(s.name)}">{sub}</span></div></th>'
            f'<td class="cat-cell">{owner}</td>'
            f'<td class="cat-cell">{escape(s.cadence)}</td>'
@@ -280,7 +292,7 @@ def _row(i, view, cat, token, today, opened, keep):
     return row + (_drawer(i, view, cat, token, today, keep) if opened else "")
 
 
-def _table(items, view, cat, token, today, opened, keep, grouped=True):
+def _table(items, view, cat, token, today, opened, keep, grouped=True, credits=None):
     """The Transactions-style table; with `grouped` a header row per category (in the page's category order)."""
     if not items:
         return ""
@@ -292,9 +304,10 @@ def _table(items, view, cat, token, today, opened, keep, grouped=True):
         if not part:
             continue
         if group:
+            gift = (credits or {}).get("groups", {}).get(group, "")
             body.append(f'<tr class="sub-group"><th colspan="{COLUMNS}" scope="colgroup">{emoji} {escape(group)}'
-                        f' <span class="acct-sub">{len(part)} · {_sums(part, "monthly_cost")}/mo</span></th></tr>')
-        body.extend(_row(i, view, cat, token, today, i.anchor == opened, keep) for i in part)
+                        f' <span class="acct-sub">{len(part)} · {_sums(part, "monthly_cost")}/mo</span>{gift}</th></tr>')
+        body.extend(_row(i, view, cat, token, today, i.anchor == opened, keep, (credits or {}).get("services", {}).get(i.service, "") if i.service else "") for i in part)
     return ('<div class="table-wrap tx-wrap"><table class="acct-table tx-table tx-compact sub-table">'
             + head + "<tbody>" + "".join(body) + "</tbody></table></div>")
 
@@ -320,6 +333,68 @@ def _cancelled(items, view, cat, token, today, opened, keep):
             f'If one is still active (a card change, a paused plan), it comes back on its next charge. '
             f'Together they were ≈ {saved} a year.</p>'
             + _table(items, view, cat, token, today, opened, keep, grouped=False) + '</details>')
+
+
+def _credit_rows(programs, subs, today):
+    """[(program, per_month, matched items, cost a month, offset)] for the credits that matter in this view."""
+    out = []
+    for program in programs:
+        per_month = program.per_month(today)
+        matched = [i for i in subs if i.row["currency"] == program.currency and program.applies_to(i)]
+        cost = sum((i.series.monthly_cost for i in matched), Decimal(0))
+        out.append((program, per_month, matched, cost, min(per_month, cost)))
+    return out
+
+
+def _credit_notes(rows):
+    """Small notes for the list: on a category header and on a service's row."""
+    groups, services = {}, {}
+    for program, per_month, matched, cost, offset in rows:
+        if not matched:
+            continue
+        c = program.currency
+        text = f' <span class="acct-sub sub-credit" title="{escape(program.label)}">🎁 −{_money(per_month, c)}/mo credit</span>'
+        if program.services:
+            for name in program.services:
+                services[name] = text
+        else:
+            for g in program.groups:
+                if any(i.group == g for i in matched):
+                    groups[g] = groups.get(g, "") + text
+    return {"groups": groups, "services": services}
+
+
+def _credits_fold(rows, today, cat):
+    rows = [r for r in rows if r[2] or not cat]
+    if not rows:
+        return ""
+    lines = []
+    for program, per_month, matched, cost, offset in rows:
+        c = program.currency
+        if not matched:
+            verdict = '<span class="acct-sub" title="No active subscription here matches this credit">nothing active to use it on</span>'
+            pays, cost_cell = "–", "–"
+        else:
+            left = cost - per_month
+            cost_cell = _money(cost, c)
+            if left <= 0:
+                extra = f" · {_money(-left, c)}/mo of credit left over" if left < 0 else ""
+                verdict, pays = f'<span class="amt-in">✅ covered{extra}</span>', _money(0, c)
+            else:
+                pays, verdict = _money(left, c), '<span class="acct-sub">you pay the rest</span>'
+        names = ", ".join(escape(i.name) for i in matched) or escape(", ".join(program.services or program.groups))
+        last_day, last_amount = program.last
+        lines.append(f'<tr><th scope="row" class="acct-cell"><span class="acct-name">🎁 {escape(program.label)}</span>'
+                     f'<span class="acct-sub">last {_day(last_day, today)} · {_money(last_amount, c)}</span></th>'
+                     f'<td class="num">{_money(per_month, c)}</td><td class="cat-cell">{names}</td>'
+                     f'<td class="num">{cost_cell}</td><td class="num">{pays}</td><td>{verdict}</td></tr>')
+    return ('<details class="stack-fold" open><summary>🎁 Credits back</summary>'
+            '<p class="bkt-note">Card credits that pay for part of a subscription, set against what those subscriptions '
+            'cost a month: a subscription fully covered is free, one only partly covered costs the rest. A monthly credit '
+            'counts at its latest amount; an occasional one is spread over the year.</p>'
+            '<div class="table-wrap tx-wrap"><table class="acct-table tx-table tx-compact sub-table"><thead><tr>'
+            '<th>Credit</th><th class="num">Credit a month</th><th>Pays for</th><th class="num">They cost</th>'
+            '<th class="num">You pay</th><th>Verdict</th></tr></thead><tbody>' + "".join(lines) + '</tbody></table></div></details>')
 
 
 def info():
@@ -415,13 +490,20 @@ def render(db, query, *, token, allowed_views, today):
         defaults = {"range": subscriptions_chart.DEFAULT_RANGE, "ahead": subscriptions_chart.DEFAULT_AHEAD, "other": ""}
         return _link(view, cat=cat, **{k: v for k, v in merged.items() if v != defaults.get(k)})
 
+    programs = subscriptions_credits.load(db, view, today)
+    credit_rows = _credit_rows(programs, subs, today)
+    offsets = {}
+    for program, _pm, matched, _cost, offset in credit_rows:
+        if matched:
+            offsets[program.currency] = offsets.get(program.currency, Decimal(0)) + offset
     eligible = [i for i in everything if i.is_sub or other_on]
     chart = subscriptions_chart.render(eligible, [i for i in eligible if not cat or i.group == cat], today, range_key,
                                        ahead_key, chart_links, other_on=other_on)
     return (_tabs(view, allowed_views, keep) + notice
             + '<section class="subs" aria-labelledby="subs-heading"><h2 id="subs-heading" class="sr">Subscriptions</h2>'
-            + _tiles(subs, others) + chart + chips
-            + (_table(subs, view, cat, token, today, opened, keep) or empty) + other_fold
+            + _tiles(subs, others, offsets) + chart + chips
+            + (_table(subs, view, cat, token, today, opened, keep, credits=_credit_notes(credit_rows)) or empty)
+            + _credits_fold(credit_rows, today, cat) + other_fold
             + _cancelled(cancelled, view, cat, token, today, opened, keep) + info() + '</section>')
 
 
