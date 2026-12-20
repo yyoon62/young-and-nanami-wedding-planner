@@ -360,6 +360,18 @@ class Duplicates(Base, unittest.TestCase):
         opened = self.html(f"open={self.row_of('NETFLIX.COM')}")
         self.assertIn("Paying for 10 months", self.card_html(opened, "Netflix"))      # Jan to Nov, both texts
 
+    def test_a_bill_that_wobbles_by_cents_and_dipped_once_is_one_subscription(self):
+        for day, amount in (("2026-01-26", "50.10"), ("2026-02-24", "50.10"), ("2026-03-26", "50.10"), ("2026-04-27", "50.11"),
+                            ("2026-05-26", "50.11"), ("2026-06-24", "49.20"), ("2026-07-24", "50.11"), ("2026-08-24", "50.11"),
+                            ("2026-09-22", "50.30"), ("2026-10-22", "50.30"), ("2026-11-23", "50.29")):
+            self.put((day,), "-" + amount, "AT&T DES:AT&T ID:111 INDN:PAT DOE CO ID:222 PPD")
+        html = self.html()
+        self.assertEqual(html.count(">AT&amp;T</a>"), 1)
+        self.assertNotIn("Cancelled and likely cancelled", html)
+        self.assertIn("next ~Dec 23", self.card_html(html, "AT&amp;T"))
+        anchor = re.search(r"open=(\d+)", self.card_html(html, "AT&amp;T")).group(1)
+        self.assertIn("Paying for 10 months", self.card_html(self.html(f"open={anchor}"), "AT&amp;T"))      # Jan to Nov, both halves
+
     def test_the_same_service_on_two_cards_stays_two_subscriptions(self):
         self.put(("2026-09-04", "2026-10-04", "2026-11-04"), "-10.99", "SPOTIFY USA")
         self.put(("2026-09-14", "2026-10-14", "2026-11-14"), "-10.99", "SPOTIFY USA", account=self.nanami)
