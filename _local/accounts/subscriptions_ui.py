@@ -17,9 +17,10 @@ from urllib.parse import parse_qsl, urlencode
 
 import subscriptions_chart
 import subscriptions_credits
+from tx_recurring import add_manual, delete_manual, load_manual
 from transactions import period_snapshot
 from tx_money import fmt
-from tx_recurring import (GROUP_EMOJI, GROUPS, KINDS, NAME_MAX, NOTE_MAX, SERVICE_EMOJI, SUBSCRIPTIONS, Recurring,
+from tx_recurring import (CADENCE_OF, GROUP_EMOJI, GROUPS, KINDS, MANUAL_BASE, NAME_MAX, NOTE_MAX, SERVICE_EMOJI, SUBSCRIPTIONS, Recurring,
                           guess_group, guessed_name, known_name, label_of, load_labels, load_series, save_label)
 from tx_recurring import _close, _same, charges_by_key, find_series, spending_rows
 
@@ -29,7 +30,10 @@ CANCELLED_DAYS = 183        # "likely cancelled" looks back about 6 months
 VIEWS = ("Household", "Young", "Nanami")
 ERRORS = {"name": f"Names are up to {NAME_MAX} characters.", "note": f"Descriptions are up to {NOTE_MAX} characters.",
           "kind": "Pick whether this is a subscription.", "cancelled": "Pick a valid cancel date, or leave it empty.", "group": "Pick one of the listed categories.",
-          "gone": "That charge is no longer recurring; reload the page."}
+          "gone": "That charge is no longer recurring; reload the page.",
+          "addname": "Give it a name (up to %d characters)." % NAME_MAX, "addamount": "Enter the price as a number, like 99.99.",
+          "adddate": "Pick the date of its last charge (not in the future).", "addcard": "Pick the card it is charged to.",
+          "addcadence": "Pick how often it charges."}
 PER = {"weekly": "week", "every 2 weeks": "2 weeks", "monthly": "month", "quarterly": "quarter", "yearly": "year"}
 COLUMNS = 7
 
@@ -57,6 +61,7 @@ class Item:
     _today: object = None
     cancelled_on: object = None  # the day you said you cancelled it (a date), or None
     kept: bool = False           # you said you still pay for it (so it is never "likely cancelled")
+    manual: bool = False         # added by hand (an annual one, say), not found from the transactions
 
     @property
     def charged_after_cancel(self):
@@ -116,9 +121,34 @@ def gather(db, view, today, *, household_matching=True):
         items.append(Item(s, r, name or guessed_name(s), bool(name or service), note, kind, is_sub,
                           (s.active(today) or kept) and not cancelled_on, service, group, chosen,
                           tuple(by_key.get(s.key, ())), today, cancelled_on, kept))
-    items = merge_continuing(items)
+    items = merge_continuing(items + manual_items(db, view, today, items, labels))
     items.sort(key=lambda i: (-i.series.monthly_cost, i.name.casefold()))
     return items
+
+
+def manual_items(db, view, today, found, labels):
+    """Items for the subscriptions added by hand, in this view. One is dropped once the transactions show it themselves:
+    a detected series on the same card at the same price with a charge within 5 days of the date you gave."""
+    out = []
+    for series, row in load_manual(db):
+        if view != "Household" and row["owner"] not in (view, "Joint"):
+            continue
+        last, amount = series.last_date, series.amount
+        if any(f.series.key[0] == series.key[0] and _same(f.series.amount, amount)
+               and any(abs((d - last).days) <= 5 for d, _a, _r in f.series.rows) for f in found):
+            continue
+        label = label_of(series, labels)
+        _a, name, note, kind, group, cancelled, still = label or (None, "", "", "auto", "", "", False)
+        cancelled_on = date.fromisoformat(cancelled) if cancelled else None
+        kept = bool(still) and not cancelled_on
+        service = known_name(row["name"])
+        chosen = group in GROUP_EMOJI or row["grp"] in GROUP_EMOJI
+        group = group if group in GROUP_EMOJI else row["grp"] if row["grp"] in GROUP_EMOJI else guess_group(service, "")
+        shown = {"currency": row["currency"], "category": "", "nickname": row["nickname"], "eff_owner": row["owner"]}
+        out.append(Item(series, shown, name or row["name"], True, note or row["note"], kind, kind != "other",
+                        (series.active(today) or kept) and not cancelled_on, service, group, chosen, tuple(series.rows), today,
+                        cancelled_on, kept, True))
+    return out
 
 
 CONTINUES = Decimal("0.05")     # a bill that moves a few percent (cents of tax, one dip) is still the same one
@@ -233,6 +263,10 @@ HISTORY_ROWS = 12
 def _history(i, today):
     """When each recent charge happened, the gap from the one before, and a flag on a possible double payment."""
     s, c = i.series, i.row["currency"]
+    if i.manual:
+        return (f'<p class="bkt-note">✋ <strong>Added by hand.</strong> Last charge {_day(s.last_date, today)} for {_money(s.amount, c)}; '
+                f'the next is expected around {_day(s.next_date, today)}. When your transactions show a second charge, it is '
+                'found automatically and this entry steps aside.</p>')
     in_pattern = {rid for _d, _a, rid in s.rows}
     paid = sum(a for _d, a, _r in s.rows)
     first = s.rows[0][0]
@@ -258,6 +292,16 @@ def _history(i, today):
             + '</div>')
 
 
+def _remove_form(i, view, cat, token, keep):
+    """Only for a subscription added by hand: remove the entry (its name, note and cancel date go with it)."""
+    if not i.manual:
+        return ""
+    hidden = "".join(f'<input type="hidden" name="{k}" value="{escape(str(v))}">'
+                     for k, v in (("token", token), ("view", view), ("cat", cat), ("action", "delete"), ("row", i.anchor), *keep.items()))
+    return (f'<form method="post" action="{PATH}" class="bkt-inline">{hidden}'
+            '<button class="button secondary">🗑 Remove this entry</button></form>')
+
+
 def _drawer(i, view, cat, token, today, keep):
     s = i.series
     hidden = "".join(f'<input type="hidden" name="{k}" value="{escape(str(v))}">'
@@ -265,8 +309,8 @@ def _drawer(i, view, cat, token, today, keep):
                                *keep.items()))
     guess = guessed_name(s)
     return (f'<tr class="tx-drawer-row sub-drawer"><td colspan="{COLUMNS}"><div class="bkt-drawer-in">'
-            f'<p class="bkt-note">Shows on your statement as “{escape(s.name)}”. '
-            f'<a href="{escape(_charges_href(i, view))}">🧾 See its charges</a></p>{_history(i, today)}'
+            + ('<p class="bkt-note">' if i.manual else f'<p class="bkt-note">Shows on your statement as “{escape(s.name)}”. ')
+            + f'<a href="{escape(_charges_href(i, view))}">🧾 See its charges</a></p>{_history(i, today)}'
             f'<form method="post" action="{PATH}" class="bkt-form">{hidden}'
             f'<label class="bkt-field"><span>Name</span><input type="text" name="name" maxlength="{NAME_MAX}" '
             f'value="{escape(i.name if i.name != guess else "")}" placeholder="{escape(guess)}" autocomplete="off"></label>'
@@ -279,7 +323,7 @@ def _drawer(i, view, cat, token, today, keep):
             '<label class="bkt-field"><span>I cancelled it on (leave empty if you still pay)</span>'
             f'<input type="date" name="cancelled_on" value="{i.cancelled_on.isoformat() if i.cancelled_on else ""}" '
             f'max="{(today + timedelta(days=366)).isoformat()}"></label>'
-            '<button class="bkt-go">💾 Save</button></form></div></td></tr>')
+            '<button class="bkt-go">💾 Save</button></form>' + _remove_form(i, view, cat, token, keep) + '</div></td></tr>')
 
 
 def _row(i, view, cat, token, today, opened, keep, credit=""):
@@ -306,7 +350,7 @@ def _row(i, view, cat, token, today, opened, keep, credit=""):
                   f'{_day(s.last_date, today)}">{"▲" if up else "▼"}</span>')
     sub = escape(i.note) if i.note else escape(r["nickname"])
     owner = ("🤝 " if r["eff_owner"] == "Joint" else "👤 ") + escape(r["eff_owner"])
-    unsure = ("" if i.named or i.note else
+    unsure = ('<span class="acct-sub" title="Added by hand">✋</span>' if i.manual else "" if i.named or i.note else
               ' <span class="acct-sub" title="Open Edit to name it or say what it is">✏️ name it?</span>')
     open_href = f'{_link(view, cat=cat, open=i.anchor, **keep)}#sub-{i.anchor}'
     close_href = f'{_link(view, cat=cat, **keep)}#sub-{i.anchor}'
@@ -441,6 +485,37 @@ def _credits_fold(rows, today, cat):
             '<th class="num">You pay</th><th>Verdict</th></tr></thead><tbody>' + "".join(lines) + '</tbody></table></div></details>')
 
 
+def _add_form(db, view, token, cat, keep, today):
+    """The fold for adding a subscription by hand (an annual one that has only charged once, say)."""
+    accounts = [r for r in db.execute("SELECT id, nickname, owner FROM accounts WHERE excluded=0 ORDER BY owner, nickname")
+                if view == "Household" or r[2] in (view, "Joint")]
+    if not accounts:
+        return ""
+    hidden = "".join(f'<input type="hidden" name="{k}" value="{escape(str(v))}">'
+                     for k, v in (("token", token), ("view", view), ("cat", cat), ("action", "add"), *keep.items()))
+    cards = "".join(f'<option value="{a[0]}">{escape(a[1])} · {escape(a[2])}</option>' for a in accounts)
+    cadences = "".join(f'<option value="{k}"{" selected" if k == "yearly" else ""}>{k.capitalize()}</option>'
+                       for k in ("yearly", "monthly", "quarterly", "every 2 weeks", "weekly"))
+    groups = '<option value="">🤖 Decide for me</option>' + "".join(f'<option value="{escape(g)}">{e} {escape(g)}</option>' for g, e in GROUPS)
+    return ('<details class="stack-fold" id="add"><summary>➕ Add a subscription by hand</summary>'
+            '<p class="bkt-note">For one the dashboard cannot see yet, like an annual subscription that has only charged once. '
+            'Enter it as it appears on your card; once your transactions show a second charge it is found automatically and '
+            'this entry steps aside.</p>'
+            f'<form method="post" action="{PATH}" class="bkt-form sub-add">{hidden}'
+            f'<label class="bkt-field"><span>Name</span><input type="text" name="name" maxlength="{NAME_MAX}" required '
+            'placeholder="e.g. NordVPN" autocomplete="off"></label>'
+            '<div class="bkt-row"><label class="bkt-field"><span>Price</span><input type="text" name="amount" inputmode="decimal" '
+            'required placeholder="99.99" autocomplete="off"></label>'
+            f'<label class="bkt-field"><span>How often</span><select name="cadence">{cadences}</select></label></div>'
+            '<div class="bkt-row"><label class="bkt-field"><span>Last charged on</span>'
+            f'<input type="date" name="last_date" required max="{today.isoformat()}"></label>'
+            f'<label class="bkt-field"><span>Charged to</span><select name="card" required>{cards}</select></label></div>'
+            f'<label class="bkt-field"><span>Category</span><select name="group">{groups}</select></label>'
+            f'<label class="bkt-field"><span>What is it? (optional)</span><input type="text" name="note" maxlength="{NOTE_MAX}" '
+            'autocomplete="off"></label>'
+            '<button class="bkt-go">➕ Add</button></form></details>')
+
+
 def info():
     return ('<details class="nw-info"><summary>ℹ️ How subscriptions are found</summary><ul>'
             '<li>From your synced transactions, nothing to set up: the same merchant on the same account, the same price '
@@ -553,7 +628,8 @@ def render(db, query, *, token, allowed_views, today):
             + _tiles(subs, others, offsets) + chart + chips
             + (_table(subs, view, cat, token, today, opened, keep, credits=_credit_notes(credit_rows)) or empty)
             + _credits_fold(credit_rows, today, cat) + other_fold
-            + _cancelled(cancelled, view, cat, token, today, opened, keep) + info() + '</section>')
+            + _cancelled(cancelled, view, cat, token, today, opened, keep) + _add_form(db, view, token, cat, keep, today)
+            + info() + '</section>')
 
 
 def post(db, data, *, allowed_views):
@@ -561,13 +637,21 @@ def post(db, data, *, allowed_views):
     view = data.get("view", "Household")
     if view not in VIEWS or view not in allowed_views:
         raise Problem(403, "Account view not authorized.")
-    if data.get("action") != "save" or not data.get("row", "").isdigit() or len(data["row"]) > 18:
-        raise Problem(400, "Unknown subscriptions action.")
-    row = int(data["row"])
+    action = data.get("action")
     cat = data.get("cat", "")
     cat = cat if cat in GROUP_EMOJI else ""
     keep = chart_keep(*chart_options(data))
-    series = Recurring(load_series(db)).by_row.get(row)
+    if action == "add":
+        return _post_add(db, data, view, cat, keep)
+    if action not in ("save", "delete") or not data.get("row", "").isdigit() or len(data["row"]) > 18:
+        raise Problem(400, "Unknown subscriptions action.")
+    row = int(data["row"])
+    manual = {s.rows[-1][2]: s for s, _r in load_manual(db)}
+    if action == "delete":
+        if row in manual:
+            delete_manual(db, row - MANUAL_BASE)
+        return _link(view, cat=cat, **keep)
+    series = manual.get(row) or Recurring(load_series(db)).by_row.get(row)
     if series is None:
         return _link(view, cat=cat, error="gone", **keep)
     back = lambda **extra: _link(view, cat=cat, open=row, **keep, **extra) + f"#sub-{row}"
@@ -590,3 +674,23 @@ def post(db, data, *, allowed_views):
     save_label(db, series, name=data.get("name", ""), note=data.get("note", ""), kind=kind, group=group,
                cancelled_on=cancelled_on, still_paying=data.get("still_paying") == "1")
     return back()
+
+
+def _post_add(db, data, view, cat, keep):
+    """Add a subscription by hand. The card must be one this view may see."""
+    try:
+        card = int(data.get("card", ""))
+    except ValueError:
+        return _link(view, cat=cat, error="addcard", **keep) + "#add"
+    owner = db.execute("SELECT owner FROM accounts WHERE id=? AND excluded=0", (card,)).fetchone()
+    if owner is None or (view != "Household" and owner[0] not in (view, "Joint")):
+        return _link(view, cat=cat, error="addcard", **keep) + "#add"
+    try:
+        new = add_manual(db, account_id=card, name=data.get("name", ""), amount=data.get("amount", ""),
+                         cadence=data.get("cadence", ""), last_date=data.get("last_date", ""), group=data.get("group", ""),
+                         note=data.get("note", ""))
+    except ValueError as exc:
+        code = {"name": "addname", "amount": "addamount", "cadence": "addcadence", "date": "adddate", "card": "addcard"}.get(str(exc), str(exc))
+        return _link(view, cat=cat, error=code, **keep) + "#add"
+    anchor = MANUAL_BASE + new
+    return _link(view, cat=cat, open=anchor, **keep) + f"#sub-{anchor}"

@@ -26,7 +26,7 @@ HOSTED_TABLES = EXPORT_TABLES + ("fetch_attempts", "hosted_identities", "hosted_
 # nothing changes: the same rows are still refused. Anything NOT listed here is still refused either way.
 TRANSACTION_TABLES = ("account_transactions", "transaction_coverage", "transaction_merchant_rules",
                       "transaction_categories", "classifier_cache", "classifier_settings", "transaction_holds",
-                      "subscription_labels")
+                      "subscription_labels", "manual_subscriptions")
 
 # init_db seeds built-in category names on every database, so those rows are expected on the host.
 # Custom categories (typed by the user or inferred from transactions) are not.

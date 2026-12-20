@@ -51,7 +51,7 @@ class Series:
 
     @property
     def previous_amount(self):
-        return self.rows[-2][1]
+        return self.rows[-2][1] if len(self.rows) > 1 else self.rows[-1][1]       # a subscription added by hand has one
 
     @property
     def price_change(self):
@@ -344,6 +344,8 @@ def guess_group(name, category=""):
 
 def guessed_name(series):
     """The name to show before you give one: a well-known service, else the cleaned merchant in title case."""
+    if series.key[3].startswith("manual-"):
+        return series.name                                       # added by hand: the name you gave it
     return known_name(series.name) or known_name(series.key[3]) or series.key[3].title()
 
 
@@ -360,6 +362,10 @@ def install(db):
         db.execute("ALTER TABLE subscription_labels ADD COLUMN cancelled_on TEXT NOT NULL DEFAULT ''")
     if "still_paying" not in {r[1] for r in db.execute("PRAGMA table_info(subscription_labels)")}:
         db.execute("ALTER TABLE subscription_labels ADD COLUMN still_paying INTEGER NOT NULL DEFAULT 0")
+    db.execute("""CREATE TABLE IF NOT EXISTS manual_subscriptions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, account_id INTEGER NOT NULL, currency TEXT NOT NULL,
+        name TEXT NOT NULL, amount TEXT NOT NULL, cadence TEXT NOT NULL, last_date TEXT NOT NULL,
+        grp TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '')""")
 
 
 def load_labels(db):
@@ -413,3 +419,73 @@ def save_label(db, series, *, name, note, kind, group="", cancelled_on="", still
         db.execute("""INSERT INTO subscription_labels (account_id, source, currency, clean_key, amount, name, note, kind, grp, cancelled_on, still_paying)
                       VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
                    (account, source, currency, key, str(series.amount), name, note, kind, group, cancelled_on, still))
+
+
+# ---------------------------------------------------------------- subscriptions you add by hand (an annual one, say)
+MANUAL_BASE = 10 ** 12            # a hand-added subscription's "row id" on the page: MANUAL_BASE + its id
+CADENCE_OF = {label: (period, tolerance) for label, period, tolerance, _few, _skip in CADENCES}
+MAX_AMOUNT = Decimal("1000000")
+
+
+def manual_series(row):
+    """The Series of one manual_subscriptions row (a dict-like): its one known charge, at its cadence."""
+    period, tolerance = CADENCE_OF[row["cadence"]]
+    anchor = MANUAL_BASE + row["id"]
+    return Series((row["account_id"], "", row["currency"], f"manual-{row['id']}"), row["name"], row["cadence"], period,
+                  tolerance, [(date.fromisoformat(row["last_date"]), Decimal(row["amount"]), anchor)])
+
+
+def load_manual(db):
+    """[(Series, account dict)] for every subscription added by hand, on accounts that are still visible."""
+    try:
+        cursor = db.execute("""SELECT m.id, m.account_id, m.currency, m.name, m.amount, m.cadence, m.last_date, m.grp, m.note,
+                a.nickname, a.owner FROM manual_subscriptions m JOIN accounts a ON a.id=m.account_id WHERE a.excluded=0
+                ORDER BY m.id""")
+    except sqlite3.OperationalError:
+        return []
+    columns = [c[0] for c in cursor.description]
+    out = []
+    for values in cursor:
+        row = dict(zip(columns, values))
+        out.append((manual_series(row), row))
+    return out
+
+
+def add_manual(db, *, account_id, name, amount, cadence, last_date, group="", note="", today=None):
+    """Validate and store one. Returns its id; ValueError(code) with code in name/amount/cadence/date/card/group/note."""
+    today = today or date.today()
+    try:
+        name = clean_text(name, NAME_MAX)
+        note = clean_text(note, NOTE_MAX)
+    except ValueError:
+        raise ValueError("name") from None
+    if not name:
+        raise ValueError("name")
+    try:
+        value = Decimal(str(amount).replace(",", "").replace("$", "").strip())
+    except InvalidOperation:
+        raise ValueError("amount") from None
+    if not value.is_finite() or value <= 0 or value >= MAX_AMOUNT:
+        raise ValueError("amount")
+    value = value.quantize(Decimal("0.01"))
+    if cadence not in CADENCE_OF:
+        raise ValueError("cadence")
+    try:
+        day = date.fromisoformat(last_date)
+    except (TypeError, ValueError):
+        raise ValueError("date") from None
+    if not (date(2015, 1, 1) <= day <= today):
+        raise ValueError("date")
+    if group and group not in GROUP_EMOJI:
+        raise ValueError("group")
+    account = db.execute("SELECT id, currency FROM accounts WHERE id=? AND excluded=0", (account_id,)).fetchone()
+    if account is None:
+        raise ValueError("card")
+    cursor = db.execute("""INSERT INTO manual_subscriptions (account_id, currency, name, amount, cadence, last_date, grp, note)
+                           VALUES (?,?,?,?,?,?,?,?)""", (account[0], account[1], name, str(value), cadence, day.isoformat(), group, note))
+    return cursor.lastrowid
+
+
+def delete_manual(db, manual_id):
+    db.execute("DELETE FROM manual_subscriptions WHERE id=?", (manual_id,))
+    db.execute("DELETE FROM subscription_labels WHERE clean_key=?", (f"manual-{manual_id}",))
