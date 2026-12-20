@@ -1055,7 +1055,8 @@ tr.rate-change td { background: var(--warn-bg); color: var(--warn-text); font-si
 .sub-chart .stack-legend { margin: .3rem 0 .4rem; }
 @media (max-width: 40rem) { .sub-xmid { display: none; } }
 .sub-over { position: absolute; left: 0; top: 0; overflow: visible; }
-.sub-hit { fill: transparent; cursor: pointer; }
+.sub-hit { fill: transparent; cursor: default; }
+.sub-pt:hover .sub-hit { fill: var(--text); fill-opacity: .05; }
 .sub-dot { fill: var(--surface); stroke: var(--accent); stroke-width: 2; pointer-events: none; }
 .sub-pt:hover .sub-dot { fill: var(--accent); }
 .sub-endtext { font-size: .82rem; font-weight: 700; fill: var(--text); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; }
