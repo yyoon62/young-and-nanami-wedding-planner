@@ -21,7 +21,7 @@ from transactions import period_snapshot
 from tx_money import fmt
 from tx_recurring import (GROUP_EMOJI, GROUPS, KINDS, NAME_MAX, NOTE_MAX, SERVICE_EMOJI, SUBSCRIPTIONS, Recurring,
                           guess_group, guessed_name, known_name, label_of, load_labels, load_series, save_label)
-from tx_recurring import _same, charges_by_key, find_series, spending_rows
+from tx_recurring import _close, _same, charges_by_key, find_series, spending_rows
 
 PATH = "/subscriptions"
 HISTORY_DAYS = 400          # a yearly charge needs a year and a bit of history
@@ -121,10 +121,14 @@ def gather(db, view, today, *, household_matching=True):
     return items
 
 
+CONTINUES = Decimal("0.05")     # a bill that moves a few percent (AT&T: 42.47 ... 41.58 ... 42.63) is still the same one
+
+
 def merge_continuing(items):
     """One subscription whose statement text changed (PayPal *Netflix, then Netflix) is two series that never overlap.
     When the same known service on the same card and currency, at the same price, picks up within two periods after
-    an earlier series stopped, they are one subscription: the earlier one's charges join the later one's."""
+    an earlier series stopped, they are one subscription: the earlier one's charges join the later one's. "Same price"
+    here is within 5%, because a bill that wobbles by cents (or dips once) splits into two series on its own."""
     items = list(items)
     merged = True
     while merged:
@@ -134,10 +138,13 @@ def merge_continuing(items):
                 continue
             for b in items:
                 if (b is a or b.service != a.service or b.series.key[0] != a.series.key[0]
-                        or b.series.key[2] != a.series.key[2] or not _same(a.series.amount, b.series.amount)):
+                        or b.series.key[2] != a.series.key[2]
+                        or not _close(a.series.amount, b.series.amount, CONTINUES)):
                     continue
                 gap = (b.series.rows[0][0] - a.series.last_date).days
                 if 0 < gap <= 2 * a.series.period + a.series.tolerance + 5:
+                    b.kept = b.kept or a.kept                                    # what you said about the earlier one holds
+                    b.note = b.note or a.note
                     seen = {c[2] for c in b.charges}
                     b.series = replace(b.series, rows=a.series.rows + b.series.rows)
                     b.charges = tuple(sorted(b.charges + tuple(c for c in a.charges if c[2] not in seen),
