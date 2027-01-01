@@ -1,5 +1,5 @@
 """Subscriptions tab: names (known services, yours), notes, subscription vs other, likely cancelled, the POST. Fictional."""
-from datetime import date
+from datetime import date, timedelta
 import re
 import unittest
 from urllib.parse import urlsplit
@@ -429,7 +429,7 @@ class Manual(Base, unittest.TestCase):
     def test_what_you_type_is_checked(self):
         for fields, code in (({"name": ""}, "addname"), ({"name": "x" * 41}, "addname"), ({"amount": "free"}, "addamount"),
                              ({"amount": "-5"}, "addamount"), ({"amount": "0"}, "addamount"), ({"cadence": "daily"}, "addcadence"),
-                             ({"last_date": "2026-12-25"}, "adddate"), ({"last_date": "soon"}, "adddate"),
+                             ({"last_date": (date.today() + timedelta(days=7)).isoformat()}, "adddate"), ({"last_date": "soon"}, "adddate"),
                              ({"card": "9999"}, "addcard"), ({"card": "abc"}, "addcard"), ({"group": "Nope"}, "group")):
             self.assertIn(f"error={code}", self.add(**fields), fields)
         self.assertEqual(self.db.execute("SELECT count(*) FROM manual_subscriptions").fetchone(), (0,))
