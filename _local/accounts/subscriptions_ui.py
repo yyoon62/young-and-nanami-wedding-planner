@@ -19,6 +19,7 @@ import subscriptions_chart
 import subscriptions_credits
 from tx_recurring import add_manual, delete_manual, load_manual
 from transactions import period_snapshot
+from tx_owners import PEOPLE
 from tx_money import fmt
 from tx_recurring import (CADENCE_OF, GROUP_EMOJI, GROUPS, KINDS, MANUAL_BASE, NAME_MAX, NOTE_MAX, SERVICE_EMOJI, SUBSCRIPTIONS, Recurring,
                           guess_group, guessed_name, known_name, label_of, load_labels, load_series, save_label)
@@ -326,6 +327,12 @@ def _drawer(i, view, cat, token, today, keep):
             '<button class="bkt-go">💾 Save</button></form>' + _remove_form(i, view, cat, token, keep) + '</div></td></tr>')
 
 
+def _owner_pills(owner):
+    """The Accounts / Transactions owner pills, read-only: Young and Nanami, lit for who pays (both lit = Joint)."""
+    pills = "".join(f'<span class="pill-btn pill-static{" active" if owner in (p, "Joint") else ""}">{p}</span>' for p in PEOPLE)
+    return f'<span class="inline-form owner-pills" title="Owner: {escape(owner)}" aria-label="Owner: {escape(owner)}">{pills}</span>'
+
+
 def _row(i, view, cat, token, today, opened, keep, credit=""):
     s, r = i.series, i.row
     c = r["currency"]
@@ -349,7 +356,7 @@ def _row(i, view, cat, token, today, opened, keep, credit=""):
         change = (f' <span class="{"amt-out" if up else "amt-in"}" title="Was {escape(fmt(s.previous_amount, c))} before '
                   f'{_day(s.last_date, today)}">{"▲" if up else "▼"}</span>')
     sub = escape(i.note) if i.note else escape(r["nickname"])
-    owner = ("🤝 " if r["eff_owner"] == "Joint" else "👤 ") + escape(r["eff_owner"])
+    owner = _owner_pills(r["eff_owner"])
     unsure = ('<span class="acct-sub" title="Added by hand">✋</span>' if i.manual else "" if i.named or i.note else
               ' <span class="acct-sub" title="Open Edit to name it or say what it is">✏️ name it?</span>')
     open_href = f'{_link(view, cat=cat, open=i.anchor, **keep)}#sub-{i.anchor}'
@@ -371,7 +378,7 @@ def _row(i, view, cat, token, today, opened, keep, credit=""):
            f'<a class="sub-name" rel="nofollow" href="{escape(close_href if opened else open_href)}" '
            f'title="Show when each charge happened">{escape(i.name)}</a>{warn}{unsure}{credit}</span>'
            f'<span class="acct-sub tx-acct" title="{escape(r["nickname"])} · statement name: {escape(s.name)}">{sub}</span></div></th>'
-           f'<td class="cat-cell">{owner}</td>'
+           f'<td class="owner-cell">{owner}</td>'
            f'<td class="cat-cell">{escape(s.cadence)}</td>'
            f'<td class="num" title="{escape(c)}">{_money(s.amount, c)}{change}</td>'
            f'<td class="num" title="Cost a month">{_money(s.monthly_cost, c)}</td>'

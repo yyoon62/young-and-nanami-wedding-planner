@@ -1061,5 +1061,8 @@ tr.rate-change td { background: var(--warn-bg); color: var(--warn-text); font-si
 .sub-pt:hover .sub-dot { fill: var(--accent); }
 .sub-endtext { font-size: .82rem; font-weight: 700; fill: var(--text); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; }
 .sub-credit { color: var(--sage); font-weight: 600; margin-left: .4rem; }
+.pill-static { cursor: default; display: inline-flex; align-items: center; }
+.pill-static:hover { background: var(--pill); color: var(--text-secondary); }
+.pill-static.active:hover { background: var(--accent); color: var(--on-accent); }
 .sub-cats { margin: .5rem 0; flex-wrap: wrap; }
 .sub-cats .acct-sub { margin-left: .15rem; }
